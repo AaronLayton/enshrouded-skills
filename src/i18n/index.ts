@@ -4,18 +4,19 @@ import extra from "./extra.json";
 
 // Most interface text is the game's own wording in each language; the rest
 // comes from enshrouded-skill-tree.com's translations. extra.json holds the
-// few lines only this site has, in English.
+// lines only this site has, and extra/ the same in the other languages.
 export type TextKey = keyof typeof en | keyof typeof extra;
 type Messages = Partial<Record<TextKey, string>>;
 
 const loaders = import.meta.glob<{ default: Messages }>(["./*.json", "!./en.json", "!./extra.json"]);
+const extras = import.meta.glob<{ default: Messages }>("./extra/*.json");
 const loaded = new Map<string, Messages>([["en", en]]);
 
 export const loadLocale = async (locale: string): Promise<string> => {
   const code = resolveSkillTextLocale(locale);
   if (!loaded.has(code)) {
-    const [messages] = await Promise.all([loaders[`./${code}.json`](), loadSkillText(code)]);
-    loaded.set(code, messages.default);
+    const [messages, own] = await Promise.all([loaders[`./${code}.json`](), extras[`./extra/${code}.json`](), loadSkillText(code)]);
+    loaded.set(code, { ...messages.default, ...own.default });
   }
   return code;
 };

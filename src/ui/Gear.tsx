@@ -2,10 +2,10 @@
 // panel on the right is the planner: totals, the list to choose from, and the
 // piece being changed.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { getNodeName } from "../core";
+import { getNodeName, getTotalStats } from "../core";
 import { bonusLevels, skillBoosts, type ItemClass, type Items, type SkillBoost } from "../gear/data";
 import { SPELL_SLOTS, WEAPON_SLOTS, WORN, kindsFor, place, put, sameItem, type Gear, type GearItem } from "../gear/gear";
-import { armorTotals, strength, suggest, totals } from "../gear/plan";
+import { GOAL_NAMES, armorTotals, powerOf, strength, suggest, totals, type Goal } from "../gear/plan";
 import type { SavedItem } from "../gear/save";
 import { compactLink, readPasted, type BuildSource } from "../share/links";
 import { dropBuild, keepBuild, useBuilds } from "../state/builds";
@@ -14,6 +14,7 @@ import { play } from "../audio/sounds";
 import { FigureView } from "./FigureView";
 import type { T } from "./Hud";
 import { ItemInfo, Picture } from "./ItemInfo";
+import { LoadSave } from "./LoadSave";
 import { Key } from "./bits";
 
 export type GearPageName = "character" | "backpack";
@@ -32,8 +33,6 @@ const BAR = Array.from({ length: 16 }, (_, i) => 16 + i);
 const BARE_BAG = 24;
 const CLASSES = ["Warrior", "Ranger", "Mage"] as const;
 const classText = (cls: ItemClass) => cls.toLowerCase() as "warrior" | "ranger" | "mage";
-const SAVE_FOLDER = "C:\\Program Files (x86)\\Steam\\userdata";
-const SAVE_PATH = [SAVE_FOLDER, "<number>", "1203620", "remote", "character0.ksd"];
 
 const Slot = ({ items, item, glyph, label, count, number, mark, active, onTip, onClick, onRemove }: {
   items: Items;
@@ -88,27 +87,6 @@ const TipCard = ({ tip, children }: { tip: NonNullable<Tip>; children: ReactNode
     setAt({ left: right ? box.right + gap : Math.max(gap, box.left - gap - width), top });
   }, [tip]);
   return <div ref={ref} className="item-tip" role="tooltip" style={at}>{children}</div>;
-};
-
-const LoadSave = ({ t, onFile, again, onCopied }: { t: T; onFile: (file: File) => void; again: boolean; onCopied: () => void }) => {
-  const copy = () => void navigator.clipboard.writeText(SAVE_FOLDER).then(onCopied, () => {});
-  return (
-    <section className="load-save">
-      {!again && <h3>{t("saveTitle")}</h3>}
-      <label className="fancy-button">
-        <span>{t(again ? "saveAgain" : "saveLoad")}</span>
-        <input type="file" accept=".ksd" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onFile(file); }} />
-      </label>
-      <p>{t("savePath")}</p>
-      <p className="path"><code>{SAVE_PATH.flatMap((part, i) => [i ? <wbr key={i} /> : null, i ? `\\${part}` : part])}</code></p>
-      <ol>
-        <li>{t("saveStep1")} <button type="button" className="text-button" onClick={copy}>{t("saveCopy")}</button></li>
-        <li>{t("saveStep2")}</li>
-        <li>{t("saveStep3")}</li>
-      </ol>
-      <p className="quiet">{t("savePrivate")}</p>
-    </section>
-  );
 };
 
 const Boosts = ({ boosts, items, levels, locale, t, onShow }: { boosts: SkillBoost[]; items: Items; levels: Readonly<Record<string, number>>; locale: string; t: T; onShow: (slot: number) => void }) => {
@@ -274,10 +252,11 @@ type Props = {
 
 export const GearPage = ({ page, items, t, locale, onFile, onClose, onShare, onSource, toast }: Props) => {
   const state = useStore((s) => s);
-  const { gear, owned, name, levels, playerLevel } = state;
+  const { gear, owned, look, name, levels, playerLevel, flameLevel } = state;
   const [view, setView] = useState<View>(HOME);
   const [tip, setTip] = useState<Tip>(null);
   const [mine, setMine] = useState(true);
+  const [goal, setGoal] = useState<Goal>("balanced");
   const nameId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const whole = useRef<HTMLElement>(null);
@@ -374,11 +353,23 @@ export const GearPage = ({ page, items, t, locale, onFile, onClose, onShare, onS
   const { used, max } = summary(state);
   const current = view.kind === "home" ? null : gear[view.slot];
   const load = <LoadSave t={t} onFile={onFile} again={owned.length > 0} onCopied={() => toast(t("saveCopied"))} />;
+  const fill = (cls: ItemClass) => {
+    const person = { levels, points: getTotalStats(levels, flameLevel) };
+    const next = suggest(gear, cls, items, owned.length && mine ? owned : null, goal, person);
+    const before = powerOf(gear, cls, items, person), after = powerOf(next, cls, items, person);
+    const differs = (a: number, b: number) => (b / a - 1).toLocaleString(locale, { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 0 });
+    const comparable = [5, 6, 7, 8, 9].every((slot) => gear[slot]) && !!(gear[16] || gear[20]);
+    change(next);
+    toast(comparable ? t("suggestChange", { damage: differs(before.damage, after.damage), toughness: differs(before.toughness, after.toughness) }) : t("suggestDone"));
+  };
   const starters = (
     <section>
       <h3>{t("suggestTitle")}</h3>
+      <fieldset className="chips"><legend>{t("goal")}</legend>
+        {GOAL_NAMES.map((one) => <button key={one} type="button" aria-pressed={goal === one} onClick={() => { void play("click"); setGoal(one); }}>{t(`goal_${one}`)}</button>)}
+      </fieldset>
       <div className="chips">
-        {CLASSES.map((cls) => <button key={cls} type="button" onClick={() => change(suggest(gear, cls, items, owned.length && mine ? owned : null))}>{items.say(classText(cls))}</button>)}
+        {CLASSES.map((cls) => <button key={cls} type="button" onClick={() => fill(cls)}>{items.say(classText(cls))}</button>)}
       </div>
       {owned.length > 0 && <label className="check"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> {t("suggestMine")}</label>}
       <p className="quiet">{t("suggestHint")}</p>
@@ -397,7 +388,7 @@ export const GearPage = ({ page, items, t, locale, onFile, onClose, onShare, onS
               </div>
             ))}
           </div>
-          <div className="figure-space"><FigureView ids={ARMOUR.flatMap((slot) => (gear[slot] ? [gear[slot].id] : []))} label={t("figure")} /></div>
+          <div className="figure-space"><FigureView ids={ARMOUR.flatMap((slot) => (gear[slot] ? [gear[slot].id] : []))} person={look} label={t("figure")} /></div>
           <div className="worn-right">{RIGHT.map(wornSlot)}</div>
         </>
       ) : (

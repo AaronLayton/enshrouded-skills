@@ -1,0 +1,548 @@
+// The World page: the game's own map with everything on it, and a gold-framed
+// panel for what to show, what is left to find, and where things grow.
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { clampFlameLevel } from "../core";
+import type { Items } from "../gear/data";
+import { GROUPS, WORLD, loadGathered, loadYield, useWorld, type Layer, type LayerId, type Spot, type World } from "../map/data";
+import { explored, forgetProgress, inOrder, judge, tally, useProgress, type Tally } from "../map/progress";
+import { MapStage, type Pose, type Scene } from "../map/stage";
+import { play } from "../audio/sounds";
+import { getState, updateSettings, useStore } from "../state/store";
+import type { TextKey } from "../i18n";
+import type { T } from "./Hud";
+import { Picture } from "./ItemInfo";
+import { LoadSave } from "./LoadSave";
+import { Key } from "./bits";
+
+type Cover = "hidden" | "shaded" | "shown";
+const COVERS: Record<Cover, number> = { shown: 0, shaded: 0.5, hidden: 1 };
+/** The places the game itself marks. Everything is shown until someone chooses. */
+const MAIN: readonly LayerId[] = ["altar", "spire", "shrine", "sanctum", "night", "obelisk", "forge", "balefire", "travel", "root", "halls", "vault", "dungeon", "lair", "tomb", "area", "boss", "npc"];
+const SETTINGS_KEY = "enshrouded-map";
+type Settings = { hidden: LayerId[]; cover: Cover; onlyMissing: boolean; panel: boolean };
+const readSettings = (): Settings => {
+  const first: Settings = { hidden: [], cover: "shaded", onlyMissing: false, panel: true };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings>;
+    return {
+      hidden: Array.isArray(saved.hidden) ? saved.hidden : first.hidden,
+      cover: saved.cover && saved.cover in COVERS ? saved.cover : first.cover,
+      onlyMissing: saved.onlyMissing === true,
+      panel: saved.panel !== false,
+    };
+  } catch {
+    return first;
+  }
+};
+
+/** A place in the address: metres east and north, the zoom, and a waypoint. */
+export type MapLink = Pose & { pin: boolean };
+export const readMapLink = (params: URLSearchParams): MapLink | null => {
+  const [x, z, zoom = 8] = (params.get("map") ?? "").split(",").map(Number);
+  if (![x, z, zoom].every(Number.isFinite) || !params.get("map")) return null;
+  return { x, v: WORLD - z, zoom, pin: params.has("pin") };
+};
+const mapLink = (x: number, v: number, zoom: number, pin: boolean) =>
+  `${location.origin}/?map=${Math.round(x)},${Math.round(WORLD - v)},${Number(zoom.toFixed(1))}${pin ? "&pin" : ""}`;
+
+/** What lies on top where places crowd: the altars and spires, then what the game marks. */
+const depth = ({ layer }: Spot) => (layer.fixed ? 1 : -GROUPS.indexOf(layer.group));
+
+type View = { kind: "home" } | { kind: "layer"; layer: Layer; region: number } | { kind: "region"; region: number } | { kind: "people" };
+const HOME: View = { kind: "home" };
+const ROWS = 120;
+const PEOPLE: readonly LayerId[] = ["altar", "spire", "npc", "folk"];
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+const percent = (share: number, locale: string) => share.toLocaleString(locale, { style: "percent", maximumFractionDigits: share > 0 && share < 0.1 ? 1 : 0 });
+
+/** One cell of the marker sheet. */
+const Mark = ({ layer }: { layer: Layer }) => {
+  if (layer.icon === undefined) return <span className="mark is-text">Aa</span>;
+  const cell = `${(layer.icon % 10) * (100 / 9)}% ${Math.floor(layer.icon / 10) * 20}%`;
+  return <span className="mark" data-disc={layer.disc?.toLowerCase()}><i style={layer.disc ? { maskPosition: cell } : { backgroundPosition: cell }} /></span>;
+};
+
+export type MapHandle = { zoom: (direction: 1 | -1) => void; search: () => void; recenter: () => void; panel: () => void; people: () => void; back: () => boolean; locate: () => void };
+
+type Props = {
+  ref?: Ref<MapHandle>;
+  t: T;
+  locale: string;
+  items: Items | null;
+  paused: boolean;
+  link: MapLink | null;
+  onFile: (file: File) => void;
+  onClose: () => void;
+  toast: (text: string) => void;
+};
+
+export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose, toast }: Props) => {
+  const world = useWorld(locale, () => toast(t("mapError")));
+  const progress = useProgress();
+  const flame = useStore((s) => s.flameLevel);
+  const [{ hidden, cover, onlyMissing, panel }, setSettings] = useState(readSettings);
+  const [view, setView] = useState<View>(HOME);
+  const [selected, setSelected] = useState<Spot | null>(null);
+  const [hovered, setHovered] = useState<Spot | null>(null);
+  const [waypoint, setWaypoint] = useState<{ x: number; v: number } | null>(link?.pin ? { x: link.x, v: link.v } : null);
+  const [query, setQuery] = useState("");
+  const [gathered, setGathered] = useState<Record<string, number> | null>(null);
+  const [crop, setCrop] = useState<{ item: number; cells: ReadonlyMap<number, number> } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const back = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null);
+  const side = useRef<HTMLElement>(null), scroll = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
+  const tip = useRef<HTMLDivElement>(null), readout = useRef<HTMLParagraphElement>(null);
+  const stage = useRef<MapStage | null>(null);
+  const searchId = useId();
+
+  const change = (patch: Partial<Settings>) =>
+    setSettings((old) => {
+      const next = { ...old, ...patch };
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        // Nowhere to keep it; it holds for this visit.
+      }
+      return next;
+    });
+  const layerName = (layer: Layer) => world?.layerName(layer) || t(`layer_${layer.id}` as TextKey);
+  const spotName = (spot: Spot) => spot.name || layerName(spot.layer);
+
+  const status = useMemo(() => judge(progress), [progress]);
+  const fog = progress.character?.fog ?? null;
+  const shares = useMemo(() => (world && fog ? explored(fog, world.land) : null), [world, fog]);
+  // The altars someone built join the one everybody starts at.
+  const altars = useMemo((): Spot[] => {
+    const layer = world?.layers.find((one) => one.id === "altar");
+    return !world || !layer ? [] : (progress.world?.altars ?? []).map(({ x, z, y }, i) => ({
+      id: world.spots.length + i, layer, x, v: WORLD - z, y, name: "", found: [], done: [], items: [], region: world.land.regionAt(x, WORLD - z),
+    }));
+  }, [world, progress.world]);
+  const byLayer = useMemo(() => new Map(world?.layers.map((layer) => [layer.id, layer.id === "altar" ? [...world.at(layer.id), ...altars] : world.at(layer.id)])), [world, altars]);
+  const tallies = useMemo(() => (status ? new Map([...byLayer].map(([id, spots]) => [id, tally(spots, status)])) : null), [byLayer, status]);
+  const total = useMemo(() => [...(tallies?.values() ?? [])].reduce<Tally>((sum, one) => ({ have: sum.have + one.have, of: sum.of + one.of }), { have: 0, of: 0 }), [tallies]);
+
+  const shownSet = useMemo(() => new Set((world?.layers ?? []).map((layer) => layer.id).filter((id) => !hidden.includes(id))), [world, hidden]);
+  const show = (ids: readonly LayerId[]) => change({ hidden: world!.layers.map((layer) => layer.id).filter((id) => !ids.includes(id)) });
+  const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
+  const scene: Scene = useMemo(
+    () => ({ spots: world ? [...world.spots, ...altars].sort((a, b) => depth(a) - depth(b)) : [], regions: world ? [...world.regions, ...(world.halls ? [{ id: 0, ...world.halls }] : [])] : [], shown: shownSet, onlyMissing: onlyMissing && !!status, status, selected, waypoint, fog, cover: COVERS[cover], flame, yields: crop?.cells ?? null, inset }),
+    [world, altars, shownSet, onlyMissing, status, selected, waypoint, fog, cover, flame, crop, inset],
+  );
+
+  // The card of the place in question stays beside it while the map moves.
+  const spot = selected ?? hovered;
+  const placeTip = () => {
+    const card = tip.current, map = stage.current;
+    if (!card || !map || !spot) return;
+    const p = map.toScreen(spot.x, spot.v);
+    const { offsetWidth: width, offsetHeight: height } = card;
+    const room = front.current!.getBoundingClientRect();
+    const gap = 44 * (innerHeight / 1440) + 6, { top: roof } = inset;
+    const free = room.width - inset.right;
+    const left = p.x + gap + width <= free - 8 ? p.x + gap : p.x - gap - width;
+    // With no room on either side it goes above or below.
+    const beside = p.x + gap + width <= free - 8 || p.x - gap - width >= 8;
+    const floor = room.height - inset.bottom;
+    const top = beside ? p.y - height / 3 : p.y + gap + height <= floor - 8 ? p.y + gap : p.y - gap - height;
+    card.style.transform = `translate(${Math.round(Math.max(8, Math.min(free - width - 8, beside ? left : p.x - width / 2)))}px, ${Math.round(Math.max(8, Math.min(floor - height - 8, top) - roof))}px)`;
+    card.style.visibility = p.x < -40 || p.y < roof - 40 || p.x > free + 40 || p.y > room.height - inset.bottom + 40 ? "hidden" : "visible";
+  };
+  useLayoutEffect(placeTip);
+
+  const events = useRef({ placeTip, spotName });
+  events.current = { placeTip, spotName };
+  const worldRef = useRef(world);
+  worldRef.current = world;
+  useEffect(() => {
+    let map: MapStage;
+    try {
+      map = new MapStage(back.current!, front.current!, scene, {
+        onHover: (next) => {
+          setHovered(next);
+          if (next) void play("hover");
+        },
+        onPick: (next) => {
+          setSelected(next);
+          if (next) void play("click");
+        },
+        onWaypoint: (at) => {
+          setWaypoint((old) => (old && Math.hypot(old.x - at.x, old.v - at.v) < 24 ? null : at));
+          void play("select");
+        },
+        onPoint: (at) => {
+          const land = worldRef.current?.land;
+          if (!readout.current) return;
+          if (!at || !land?.inside(at.x, at.v)) return void (readout.current.textContent = "");
+          const level = land.shroudAt(at.x, at.v);
+          readout.current.textContent = [worldRef.current!.regionName(land.regionAt(at.x, at.v)), `${Math.round(at.x)}, ${Math.round(WORLD - at.v)}`, `${Math.round(land.heightAt(at.x, at.v))} m`, level && `${worldRef.current!.say("shroud")} ${level > 10 ? "☠" : level}`].filter(Boolean).join("  ·  ");
+        },
+        onMove: () => events.current.placeTip(),
+        onZoom: (direction) => void play(direction > 0 ? "zoomIn" : "zoomOut"),
+      });
+    } catch {
+      setFailed(true);
+      return;
+    }
+    stage.current = map;
+    map.resize();
+    if (link) map.go(link, true);
+    map.load().catch(() => toast(t("mapError")));
+    const resize = () => {
+      const box = side.current?.getBoundingClientRect();
+      const room = front.current!.getBoundingClientRect();
+      const below = !!box && box.width > room.width * 0.8;
+      setInset({ top: Math.max(0, front.current!.parentElement!.getBoundingClientRect().top - room.top), right: !box || below ? 0 : Math.max(0, room.right - box.left), bottom: below ? Math.max(0, room.bottom - box.top) : 0 });
+      map.resize();
+    };
+    const watch = new ResizeObserver(resize);
+    watch.observe(front.current!);
+    sizer.current = resize;
+    return () => {
+      watch.disconnect();
+      stage.current = null;
+      map.dispose();
+    };
+  }, []);
+  const sizer = useRef(() => {});
+  useLayoutEffect(() => sizer.current(), [panel]);
+  useEffect(() => stage.current?.set(scene), [scene]);
+  useEffect(() => void (stage.current && (stage.current.paused = paused)), [paused]);
+  useEffect(() => {
+    if (world) stage.current?.setArt(world.art);
+  }, [world]);
+  useEffect(() => void scroll.current?.scrollTo(0, 0), [view]);
+  // The names are the same places in another language.
+  useEffect(() => {
+    setSelected((old) => old && (world?.spots[old.id] ?? old));
+    setHovered(null);
+  }, [world]);
+  useEffect(() => {
+    loadGathered().then(setGathered, () => {});
+  }, []);
+
+  const flyTo = (next: Spot) => {
+    if (!shownSet.has(next.layer.id)) change({ hidden: hidden.filter((id) => id !== next.layer.id) });
+    setSelected(next);
+    setHovered(null);
+    stage.current?.go({ x: next.x, v: next.v, zoom: Math.max(stage.current.pose.zoom, next.layer.group === "loot" ? 8 : 5) });
+    void play("click");
+  };
+  const showCrop = (item: number) => {
+    if (crop?.item === item) return setCrop(null);
+    void play("click");
+    loadYield(item).then(
+      (cells) => {
+        setCrop({ item, cells });
+        stage.current?.overview();
+      },
+      () => toast(t("mapError")),
+    );
+  };
+  const copyLink = (x: number, v: number) =>
+    void navigator.clipboard.writeText(mapLink(x, v, stage.current?.pose.zoom ?? 8, true)).then(() => toast(t("mapLinkCopied")), () => toast(t("mapLinkNotCopied")));
+
+  const openPeople = () => {
+    void play("click");
+    change({ panel: true });
+    setView(view.kind === "people" ? HOME : { kind: "people" });
+  };
+
+  useImperativeHandle(ref, () => ({
+    zoom: (direction) => {
+      stage.current?.zoom(direction > 0 ? 1.6 : 1 / 1.6);
+      void play(direction > 0 ? "zoomIn" : "zoomOut");
+    },
+    search: () => {
+      change({ panel: true });
+      setView(HOME);
+      setTimeout(() => search.current?.focus());
+    },
+    recenter: () => stage.current?.overview(),
+    panel: () => change({ panel: !panel }),
+    people: openPeople,
+    locate: () => waypoint && stage.current?.go({ ...waypoint, zoom: Math.max(6, stage.current.pose.zoom) }),
+    back: () => {
+      if (selected) setSelected(null);
+      else if (view.kind !== "home") setView(HOME);
+      else if (crop) setCrop(null);
+      else return false;
+      return true;
+    },
+  }), [panel, waypoint, selected, view, crop]);
+
+  // ---- the panel
+
+  const found = useMemo(() => {
+    const wanted = plain(query.trim());
+    if (!world || wanted.length < 2) return null;
+    const seen = new Set<string>();
+    const spots = world.spots.filter((one) => {
+      const key = `${one.layer.id} ${one.name}`;
+      if (!one.name || seen.has(key) || !plain(one.name).includes(wanted)) return false;
+      seen.add(key);
+      return true;
+    });
+    const crops = items && gathered ? Object.keys(gathered).map(Number).filter((id) => plain(items.name(id)).includes(wanted)) : [];
+    const first = (name: string) => (plain(name).startsWith(wanted) ? 0 : 1);
+    return {
+      spots: spots.sort((a, b) => first(a.name) - first(b.name) || a.name.localeCompare(b.name, locale)).slice(0, 60),
+      crops: crops.sort((a, b) => first(items!.name(a)) - first(items!.name(b)) || gathered![b] - gathered![a]).slice(0, 24),
+    };
+  }, [query, world, items, gathered, locale]);
+
+  const toggle = (layer: Layer) => {
+    void play("click");
+    change({ hidden: shownSet.has(layer.id) ? [...hidden, layer.id] : hidden.filter((id) => id !== layer.id) });
+    if (selected?.layer.id === layer.id) setSelected(null);
+  };
+  const count = ({ have, of }: Tally, all: number) =>
+    of ? <b data-full={have === of || undefined}>{have}<small>/{of}</small></b> : <b>{all.toLocaleString(locale)}</b>;
+  const layerRow = (layer: Layer, region = 0) => {
+    const spots = (byLayer.get(layer.id) ?? []).filter((one) => !region || one.region === region);
+    if (!spots.length) return null;
+    const sum = region ? (status ? tally(spots, status) : null) : tallies?.get(layer.id);
+    return (
+      <li key={layer.id} data-off={!shownSet.has(layer.id) || undefined}>
+        <button type="button" className="layer" aria-pressed={shownSet.has(layer.id)} onClick={() => toggle(layer)}>
+          <Mark layer={layer} />
+          <span>{layerName(layer)}</span>
+        </button>
+        <button type="button" className="layer-open" aria-label={`${layerName(layer)}: ${t("mapList")}`} onClick={() => { void play("click"); setView({ kind: "layer", layer, region }); }}>
+          {count(sum ?? { have: 0, of: 0 }, spots.length)} <i>›</i>
+        </button>
+      </li>
+    );
+  };
+  const STATUS: Record<string, TextKey> = { done: "statusDone", found: "statusFound", missing: "statusMissing", open: "statusOpen" };
+  const spotRow = (one: Spot, place = true) => {
+    const s = status?.(one);
+    return (
+      <li key={one.id}>
+        <button type="button" aria-pressed={one === selected} data-status={s} onClick={() => flyTo(one)}>
+          <Mark layer={one.layer} />
+          <span>
+            {spotName(one)}
+            <small>{[place && world?.placeOf(one), items ? one.items.map(items.name).filter((name) => name !== one.name).join(", ") : ""].filter(Boolean).join(" · ")}</small>
+          </span>
+          {s === "done" && <i className="icon icon-checkmark" role="img" aria-label={t("statusDone")} />}
+          {s === "found" && <em>{t("statusFound")}</em>}
+        </button>
+      </li>
+    );
+  };
+
+  const head = (title: ReactNode) => (
+    <div className="panel-head">
+      <button type="button" className="text-button" onClick={() => { void play("back"); setView(view.kind === "layer" && view.region ? { kind: "region", region: view.region } : HOME); }}>‹ {t("back")}</button>
+      <h3>{title}</h3>
+    </div>
+  );
+  const load = (again: boolean) => <LoadSave t={t} map again={again} onFile={onFile} onCopied={() => toast(t("saveCopied"))} />;
+
+  const home = world && (
+    <>
+      <section className="map-search" role="search">
+        <label className="sr-only" htmlFor={searchId}>{t("mapSearch")}</label>
+        <input ref={search} id={searchId} value={query} placeholder={t("mapSearch")} autoComplete="off" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              if (query) setQuery("");
+              else e.currentTarget.blur();
+            } else if (e.key === "Enter" && found) {
+              if (found.crops.length) showCrop(found.crops[0]);
+              else if (found.spots.length) flyTo(found.spots[0]);
+            } else return;
+            e.preventDefault();
+            e.stopPropagation();
+          }} />
+        {crop && items && (
+          <p className="crop"><span><Picture items={items} id={crop.item} /></span> <span>{t("mapGrows", { item: items.name(crop.item), count: (gathered?.[crop.item] ?? 0).toLocaleString(locale) })}</span> <button type="button" className="text-button" onClick={() => setCrop(null)}>{t("mapHide")}</button></p>
+        )}
+      </section>
+      {found ? (
+        <section className="choices">
+          {found.crops.length > 0 && (
+            <>
+              <h3>{t("mapGather")}</h3>
+              <ul>{found.crops.map((id) => (
+                <li key={id}><button type="button" aria-pressed={crop?.item === id} onClick={() => showCrop(id)}><span className="tile"><Picture items={items!} id={id} /></span><span>{items!.name(id)}</span><b>{gathered![id].toLocaleString(locale)}</b></button></li>
+              ))}</ul>
+            </>
+          )}
+          {found.spots.length > 0 && <><h3>{t("mapPlaces")}</h3><ul className="spots">{found.spots.map((one) => spotRow(one))}</ul></>}
+          {!found.crops.length && !found.spots.length && <p className="quiet">{t("noMatches")}</p>}
+        </section>
+      ) : (
+        <>
+          {status ? (
+            <section className="map-progress">
+              {shares && <p className="big-share"><b>{percent(shares.get(0) ?? 0, locale)}</b> <span>{t("mapExplored")}</span></p>}
+              {shares && <meter min={0} max={1} value={shares.get(0) ?? 0} aria-label={t("mapExplored")} />}
+              <p>{t("mapFound", { have: total.have.toLocaleString(locale), of: total.of.toLocaleString(locale) })}</p>
+              {!progress.world && <p className="quiet">{t("mapAddWorld")}</p>}
+              {!progress.character && <p className="quiet">{t("mapAddCharacter")}</p>}
+              <label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => change({ onlyMissing: e.target.checked })} /> {t("mapOnlyMissing")}</label>
+              {fog && (
+                <fieldset className="chips"><legend>{t("mapCover")}</legend>
+                  {(Object.keys(COVERS) as Cover[]).map((one) => <button key={one} type="button" aria-pressed={cover === one} onClick={() => change({ cover: one })}>{t(`cover_${one}`)}</button>)}
+                </fieldset>
+              )}
+            </section>
+          ) : load(false)}
+          <section>
+            <h3>{t("mapRegions")}</h3>
+            <ul className="regions">
+              {world.regions.map((region) => (
+                <li key={region.id}>
+                  <button type="button" onClick={() => { void play("click"); setView({ kind: "region", region: region.id }); stage.current?.go({ x: region.x, v: region.v, zoom: Math.max(1.3, stage.current.pose.zoom) }); }}>
+                    <span>{region.name}</span>
+                    {shares && <><meter min={0} max={1} value={shares.get(region.id) ?? 0} aria-hidden /><b>{percent(shares.get(region.id) ?? 0, locale)}</b></>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <div className="layer-tools">
+              <button type="button" className="text-button" onClick={() => change({ hidden: [] })}>{t("mapShowAll")}</button>
+              <button type="button" className="text-button" onClick={() => show([])}>{t("mapHideAll")}</button>
+              <button type="button" className="text-button" onClick={() => show(MAIN)}>{t("mapDefault")}</button>
+            </div>
+            {GROUPS.map((group) => (
+              <div key={group} className="layer-group">
+                <h3>{t(`group_${group}`)}</h3>
+                <ul className="layers">{world.layers.filter((l) => l.group === group).map((l) => layerRow(l))}</ul>
+              </div>
+            ))}
+          </section>
+          {status && <>{load(true)}<section><button type="button" className="text-button" onClick={() => { forgetProgress(); setSelected(null); }}>{t("mapForget")}</button></section></>}
+        </>
+      )}
+    </>
+  );
+
+  return (
+    <section className="map" aria-label={t("world")} data-panel={panel || undefined}>
+      <canvas ref={back} className="map-ground" />
+      <canvas ref={front} className="map-front" tabIndex={0} role="application" aria-label={t("mapHelp")} />
+      <div className="map-edge" />
+      {!world && !failed && <p className="map-wait">{t("mapLoading")}</p>}
+      {failed && <p className="map-wait">{t("glError")}</p>}
+      {world && (
+        <dl className="map-stats">
+          <div>
+            <dt>{world.say("flame")}</dt>
+            <dd>
+              {world.say("level")} {flame}
+              <span className="step">
+                <button type="button" aria-label={`${world.say("flame")} −`} onClick={() => updateSettings({ flameLevel: clampFlameLevel(getState().flameLevel - 1) })}>−</button>
+                <button type="button" aria-label={`${world.say("flame")} +`} onClick={() => updateSettings({ flameLevel: clampFlameLevel(getState().flameLevel + 1) })}>+</button>
+              </span>
+            </dd>
+          </div>
+          {progress.world?.altars && <div><dt>{world.say("altars")}</dt><dd>{altars.length}/{world.altarLimit[progress.world.flame ?? flame]}</dd></div>}
+          {tallies && <div><dt>{layerName(world.layers.find((l) => l.id === "npc")!)}</dt><dd>{tallies.get("npc")!.have}/{tallies.get("npc")!.of}</dd></div>}
+          {shares && <div><dt>{t("mapExplored")}</dt><dd>{percent(shares.get(0) ?? 0, locale)}</dd></div>}
+        </dl>
+      )}
+      <p ref={readout} className="map-readout" aria-hidden />
+      {spot && world && (
+        <div ref={tip} className="map-tip" data-pinned={selected ? "" : undefined} role={selected ? "dialog" : "tooltip"} aria-label={spotName(spot)}>
+          <header><Mark layer={spot.layer} /><div><h2>{spotName(spot)}</h2><p>{[spotName(spot) !== layerName(spot.layer) && layerName(spot.layer), world.placeOf(spot)].filter(Boolean).join(" · ")}</p></div></header>
+          {status && <p className="spot-status" data-status={status(spot)}>{t(STATUS[status(spot)])}</p>}
+          {spot.items.length > 0 && items && <ul className="spot-items">{spot.items.slice(0, 8).map((id, i) => <li key={i}><span><Picture items={items} id={id} /></span>{items.name(id)}</li>)}</ul>}
+          {(() => {
+            const level = world.land.shroudAt(spot.x, spot.v);
+            return level > flame && level <= 10 ? <p className="spot-warn">{t("mapTooDeadly", { level })}</p> : null;
+          })()}
+          {selected && (
+            <div className="chips">
+              <button type="button" onClick={() => copyLink(spot.x, spot.v)}>{t("mapCopyLink")}</button>
+              <button type="button" onClick={() => setWaypoint({ x: spot.x, v: spot.v })}>{t("mapSetWaypoint")}</button>
+            </div>
+          )}
+        </div>
+      )}
+      {world && (
+        <button type="button" className="map-people hint" aria-pressed={panel && view.kind === "people"} onClick={openPeople}>
+          <Key>1</Key> <span>{world.say("people")}</span>
+          <span className="map-people-marks" aria-hidden>{PEOPLE.map((id) => <Mark key={id} layer={world.layers.find((l) => l.id === id)!} />)}</span>
+        </button>
+      )}
+      <button type="button" className="map-filter hint" aria-expanded={panel} onClick={() => { void play("click"); change({ panel: !panel }); }}>
+        <Key>2</Key> <span>{world?.say("filter") ?? ""}</span>
+        <small>{t("mapHidden", { count: world ? world.layers.length - shownSet.size : 0 })}</small>
+      </button>
+      {panel && (
+        <aside ref={side} className="map-side gear">
+          <div className="gold-panel">
+            <div className="gold-scroll" ref={scroll} tabIndex={-1}>
+              {view.kind === "home" || !world ? home : view.kind === "region" ? (
+                <>
+                  {head(world.regionName(view.region))}
+                  {shares && <section className="map-progress"><p className="big-share"><b>{percent(shares.get(view.region) ?? 0, locale)}</b> <span>{t("mapExplored")}</span></p><meter min={0} max={1} value={shares.get(view.region) ?? 0} aria-label={t("mapExplored")} /></section>}
+                  <section><ul className="layers">{world.layers.map((l) => layerRow(l, view.region))}</ul></section>
+                </>
+              ) : view.kind === "people" ? (
+                <>
+                  {head(world.say("people"))}
+                  {PEOPLE.map((id) => {
+                    const layer = world.layers.find((l) => l.id === id)!;
+                    return <section key={id} className="choices"><h3>{layerName(layer)}</h3><ul className="spots">{inOrder(byLayer.get(id)!, status, world).map((one) => spotRow(one))}</ul></section>;
+                  })}
+                </>
+              ) : (
+                <LayerList key={`${view.layer.id} ${view.region}`} title={head} t={t} world={world} name={layerName(view.layer)} region={view.region}
+                  spots={inOrder((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status, world)}
+                  sum={status ? tally((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status) : null}
+                  hideDone={onlyMissing && !!status} isDone={(one) => status?.(one) === "done"} row={spotRow} />
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
+      <div className="legend">
+        {waypoint ? (
+          <>
+            <button type="button" className="hint" onClick={() => stage.current?.go({ ...waypoint, zoom: Math.max(6, stage.current.pose.zoom) })}><Key>L</Key> {t("mapLocate")}</button>
+            <button type="button" className="hint" onClick={() => copyLink(waypoint.x, waypoint.v)}>{t("mapCopyLink")}</button>
+          </>
+        ) : <span className="hint for-mouse"><img src="/game/mouse_hint_rmb.webp" alt="" /> {t("mapSetWaypoint")}</span>}
+        <button type="button" className="hint" onClick={() => stage.current?.overview()}><Key>C</Key> {world?.say("recenter") ?? ""}</button>
+        <span className="hint for-mouse">
+          <button type="button" aria-label={`${t("zoom")} −`} onClick={() => stage.current?.zoom(1 / 1.6)}><img src="/game/mouse_hint_wheel_down.webp" alt="" /></button>
+          <button type="button" aria-label={`${t("zoom")} +`} onClick={() => stage.current?.zoom(1.6)}><img src="/game/mouse_hint_wheel_up.webp" alt="" /></button>
+          {t("zoom")}
+        </span>
+        <button type="button" className="hint" onClick={onClose}><Key>ESC</Key> {t("close")}</button>
+      </div>
+    </section>
+  );
+};
+
+const LayerList = ({ title, t, world, name, region, spots, sum, hideDone, isDone, row }: {
+  title: (title: ReactNode) => ReactNode;
+  t: T;
+  world: World;
+  name: string;
+  region: number;
+  spots: readonly Spot[];
+  sum: Tally | null;
+  hideDone: boolean;
+  isDone: (spot: Spot) => boolean;
+  row: (spot: Spot, place?: boolean) => ReactNode;
+}) => {
+  const [most, setMost] = useState(ROWS);
+  const listed = hideDone ? spots.filter((one) => !isDone(one)) : spots;
+  return (
+    <>
+      {title(name)}
+      <section className="choices">
+        <p>{[region && world.regionName(region), sum?.of ? t("mapFound", { have: sum.have, of: sum.of }) : t("mapUntracked", { count: spots.length })].filter(Boolean).join(" · ")}</p>
+        <ul className="spots">{listed.slice(0, most).map((one) => row(one, !region))}</ul>
+        {listed.length > most && <button type="button" className="text-button" onClick={() => setMost(most + ROWS)}>{t("moreItems", { count: listed.length - most })}</button>}
+      </section>
+    </>
+  );
+};

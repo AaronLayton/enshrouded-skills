@@ -3,8 +3,9 @@
     python tools/build-figure.py <dir> --list   writes <dir>/content.txt
     python tools/build-figure.py <dir>          writes public/figure/*
 
-<dir> holds ItemInfo/, RenderModel/, RenderMaterialResource/ and
-ModelHierarchyResource/ (kfc-parser unpack) and content/<hash>.raw, the blobs
+<dir> holds ItemInfo/, RenderModel/, RenderMaterialResource/,
+RenderTextureResource/, CharacterPresetCollection/ and ModelHierarchyResource/
+(kfc-parser unpack) and content/<hash>.raw, the blobs
 named in content.txt ("size hash0 hash1 hash2 file"). Run build-items.py first:
 only armour the site offers gets a model.
 """
@@ -23,6 +24,9 @@ ARMOUR = ["head", "chest", "arms", "legs", "feet"]
 BODY = ["Head", "Hair", "EyeBrow", "Beard", "Neck", "Collar", "Chest", "Waist", "UpperArms", "LowerArms", "Hands", "Crotch", "UpperLegs", "LowerLegs", "Feet"]
 WEARER = ["VC_Body_Head_Male_01_young_caucasian", "VC_Hair_04_01_pixie", *(f"VC_Body_{p}_01" for p in BODY[4:])]
 
+# The same in the lists of faces a player can choose from.
+CHOSEN = ["head", "hair", "eyeBrow", "beard", "neck", "collar", "chest", "waist", "upperArms", "lowerArms", "hands", "crotch", "upperLegs", "lowerLegs", "feet"]
+
 read = lambda path: json.loads(path.read_text("utf8"))
 find = lambda kind, guid: read(next((src / kind).glob(f"{guid}_*.json")))
 blob = lambda h: f"{h['hash0']:08x}{h['hash1']:08x}{h['hash2']:08x}.raw"
@@ -32,18 +36,29 @@ wanted, body = {}, {}
 for f in sorted((src / "ItemInfo").glob("*.json")):
     i = read(f)
     item = known.get(str(i["itemId"]["value"]), {})
-    if i["debugName"] in WEARER: body[i["debugName"]] = i
+    if i["debugName"].startswith("VC_"): body[i["debugName"]] = i
     elif item.get("s") in ARMOUR and item.get("p"): wanted[i["itemId"]["value"]] = i
-body = [body[name] for name in WEARER]
-models = {g: find("RenderModel", g) for g in dict.fromkeys(i["iconModel"] for i in [*body, *wanted.values()])}
-
 def parts(model):
     lod = model["lods"][0]
     return [m for m in model["meshes"][lod["meshOffset"]:][:lod["meshCount"]] if m["indexCount"]]
+
+by_guid = {i["$guid"]: i for i in body.values()}
+chosen = read(next((src / "CharacterPresetCollection").glob("*.json")))
+# A save names one of these for its face and body; hair and beard apart.
+faces_of = {p["presetId"]["value"]: [by_guid.get(p["references"].get(part)) for part in CHOSEN] for p in chosen["presets"]}
+faces_of = {k: v for k, v in faces_of.items() if v[0] and v[0]["iconModel"]}
+hairs = {i["itemId"]["value"]: i for name, i in body.items() if name.startswith(("VC_Hair", "VC_Beard")) and i["iconModel"]}
+body = [body[name] for name in WEARER]
+looks_like = [i for face in faces_of.values() for n, i in enumerate(face) if i and n not in (1, 2, 3)]
+models = {g: find("RenderModel", g) for g in dict.fromkeys(i["iconModel"] for i in [*body, *wanted.values(), *looks_like, *hairs.values()] if i["iconModel"])}
+models = {g: m for g, m in models.items() if parts(m)}
+
 materials = {g: find("RenderMaterialResource", g) for g in dict.fromkeys(m["materials"][p["materialIndex"]]["material"] for m in models.values() for p in parts(m))}
 
+gradients = {c["colorGradient"]: find("RenderTextureResource", c["colorGradient"]) for c in chosen["colors"] if c["colorGradient"]}
+
 if "--list" in sys.argv:
-    hashes = [m["renderData"]["hash"] for m in models.values()] + [i["texture"]["content"]["hash"] for m in materials.values() for i in m["images"]]
+    hashes = [g["content"]["hash"] for g in gradients.values()] + [m["renderData"]["hash"] for m in models.values()] + [i["texture"]["content"]["hash"] for m in materials.values() for i in m["images"]]
     lines = dict.fromkeys(f"{h['size']} {h['hash0']} {h['hash1']} {h['hash2']} {blob(h)}" for h in hashes)
     (src / "content.txt").write_text("\n".join(lines))
     print(len(models), "models,", len(materials), "materials,", len(lines), "blobs")
@@ -128,12 +143,28 @@ def tint(i):
     return [c[f"color{n}"] & 0xFFFFFF for n in range(3)] if c["isSet"] else []  # 0xBBGGRR
 def hides(i): return sum(1 << BODY.index(part[9:]) for part in i["equipment"]["hideMask"] if part[9:] in BODY)
 
+def color(c):
+    """One tint as 0xBBGGRR (linear), or for hair its shades from root to tip."""
+    if c["colorGradient"]:
+        row = (src / "content" / blob(gradients[c["colorGradient"]]["content"]["hash"])).read_bytes()[:1024]
+        return [int.from_bytes(row[i * 4:i * 4 + 3], "little") for i in (4, 36, 72, 108, 144, 180, 216, 251)]
+    return sum(min(255, round(c["color"][k] * 255)) << shift for k, shift in (("red", 0), ("green", 8), ("blue", 16)))
+def part(i): return [number[i["iconModel"]], *tint(i)]
+sets = {}
+def set_of(face):
+    key = json.dumps([[n, *part(i)] for n, i in enumerate(face) if n > 3 and i and i["iconModel"] in number])
+    return sets.setdefault(key, len(sets))
+
 bones = find("ModelHierarchyResource", SKELETON)
 flat = lambda *groups: [round(v, 6) for g in groups for v in g.values()]
 skeleton = [[-1 if parent == 65535 else parent, *flat(j["orientation"], j["position"], j["scale"])] for parent, j in zip(bones["jointParentIndices"], bones["defaultPoseJoints"])]
 (out / "data.json").write_text(json.dumps({
     "items": {k: [number[i["iconModel"]], hides(i), *tint(i)] for k, i in wanted.items()},
     "body": [[number[i["iconModel"]], BODY.index(i["equipment"]["slot"][9:]), *tint(i)] for i in body],
+    "faces": {k: [number[v[0]["iconModel"]], set_of(v)] for k, v in faces_of.items()},
+    "bodies": [[[n, *rest] for n, *rest in json.loads(key)] for key in sets],
+    "hairs": {k: number[i["iconModel"]] for k, i in hairs.items() if i["iconModel"] in number},
+    "colors": {c["colorPresetId"]["value"]: color(c) for c in chosen["colors"]},
     "models": shapes, "materials": looks, "bones": skeleton,
 }, separators=(",", ":")) + "\n", "utf8")
 size = lambda folder: sum(f.stat().st_size for f in (out / folder).glob("*")) / 1e6

@@ -15,8 +15,8 @@ const TABS = [
   ["character", "N", 1749],
   ["skills", "H", 1983],
 ] as const;
-export type Page = "skills" | "character" | "backpack";
-const PAGES = new Set<string>(["skills", "character", "backpack"] satisfies Page[]);
+export type Page = "skills" | "character" | "backpack" | "world";
+const PAGES = new Set<string>(["skills", "character", "backpack", "world"] satisfies Page[]);
 export const PAGE_KEYS = new Map<string, Page>(TABS.filter(([name]) => PAGES.has(name)).map(([name, key]) => [key, name as Page]));
 export const OTHER_TAB_KEYS = new Set<string>(TABS.filter(([name]) => !PAGES.has(name)).map(([, key]) => key));
 

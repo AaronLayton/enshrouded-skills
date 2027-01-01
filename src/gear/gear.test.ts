@@ -28,10 +28,11 @@ const row = ({ slot, id, count = 1, level, max, up = 0, extras }: Row) => [
   ...(max !== undefined ? [max, up] : []),
   ...(extras ? Array(5).fill(9) : []),
 ];
+const look = [901, 902, 903, 11, 12, 13, 14, 15];
 const save = ({ skills = [] as [number, number][], worn = [] as Row[], held = [] as [number, number][], main = [] as Row[], extra = [] as Row[], packed = true } = {}) => {
   const mask = worn.reduce((m, w) => m | (1 << w.slot), 0) | held.reduce((m, [bit]) => m | (1 << bit), 0);
   const body = bytes(
-    Array(0x3a).fill(0), u32(21), u32(500), u32(skills.length), skills.flatMap(([id, level]) => [...u32(id), level]),
+    Array(5).fill(0), look.flatMap(u32), Array(0x3a - 5 - look.length * 4).fill(0), u32(21), u32(500), u32(skills.length), skills.flatMap(([id, level]) => [...u32(id), level]),
     // Two active effects, one of them with every optional part.
     u32(2), [...Array(20).fill(1), ...u16(0)], [...Array(20).fill(1), ...u16(0x1e), ...Array(17).fill(3)],
     u32(mask), worn.flatMap(row), held.flatMap(([, index]) => u16(index)),
@@ -62,6 +63,9 @@ describe("reading a save", () => {
   it("reads skills, leaving out refunded and unknown ones", () => {
     const character = readCharacter(save(file));
     expect(character).toMatchObject({ playerLevel: 21, skills: { "190": 3 }, unknownSkills: 1 });
+  });
+  it("reads the face, hair and colours", () => {
+    expect(readCharacter(save(file)).look).toEqual({ face: 901, hair: 902, beard: 903, colors: [11, 12, 13, 14, 15] });
   });
   it("finds every item, and what is in hand", () => {
     for (const packed of [true, false]) {
@@ -141,7 +145,7 @@ describe("item data", () => {
   it("suggests a full set of the class, or only what is owned", () => {
     for (const cls of ["Warrior", "Ranger", "Mage"] as const) {
       const gear = suggest({}, cls, items, null);
-      for (const slot of [5, 6, 7, 8, 9, 10, 11]) expect(items.class(gear[slot].id), `${cls} ${slot}`).toBe(cls);
+      for (const slot of [5, 6, 7, 8, 9]) expect(items.class(gear[slot].id), `${cls} ${slot}`).toBe(cls);
       expect(gear[10].id).not.toBe(gear[11].id);
     }
     expect(suggest({ 16: { id: idOf("Crystalwater Staff"), level: 50 } }, "Warrior", items, null)[16]).toBeUndefined();

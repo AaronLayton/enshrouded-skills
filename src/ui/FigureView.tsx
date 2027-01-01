@@ -1,16 +1,16 @@
 // The character in the middle of the page. It is decoration: when it cannot
 // be drawn, the page works without it.
 import { useEffect, useRef } from "react";
-import type { Figure } from "../figure/Figure";
+import type { Figure, Person } from "../figure/Figure";
 
 const STEP = 0.35;
 
-export const FigureView = ({ ids, label }: { ids: readonly number[]; label: string }) => {
+export const FigureView = ({ ids, person, label }: { ids: readonly number[]; person: Person | null; label: string }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const figure = useRef<Figure | null>(null);
   const wear = ids.join();
-  const latest = useRef(ids);
-  latest.current = ids;
+  const latest = useRef({ ids, person });
+  latest.current = { ids, person };
 
   useEffect(() => {
     let current = true;
@@ -18,7 +18,7 @@ export const FigureView = ({ ids, label }: { ids: readonly number[]; label: stri
       .then(async ({ Figure }) => {
         if (!current) return;
         const made = (figure.current = new Figure(canvas.current!));
-        await made.wear(latest.current);
+        await made.wear(latest.current.ids, latest.current.person);
         if (!current) return;
         canvas.current!.dataset.ready = "";
         made.start();
@@ -30,7 +30,7 @@ export const FigureView = ({ ids, label }: { ids: readonly number[]; label: stri
       figure.current = null;
     };
   }, []);
-  useEffect(() => void figure.current?.wear(latest.current).catch(() => {}), [wear]);
+  useEffect(() => void figure.current?.wear(latest.current.ids, latest.current.person).catch(() => {}), [wear, person]);
 
   const from = useRef<number | null>(null);
   return (

@@ -2,7 +2,7 @@
 
 Enshrouded, and the artwork, sounds and text taken from it, are © Keen Games GmbH. They are included for a non-commercial fan project and are not licensed under the GPL or any other licence by this repository. That covers:
 
-- `public/game/**`, `public/sounds/**`, `public/items/**` and `public/figure/**`
+- `public/game/**`, `public/sounds/**`, `public/items/**`, `public/figure/**` and `public/map/**`
 - skill names, descriptions and interface wording in `src/core/locales/**` and `src/i18n/*.json`
 
 If you represent Keen Games and want something changed or removed, please open an issue.

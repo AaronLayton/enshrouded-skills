@@ -183,8 +183,29 @@ UI = {
 }
 UI = {k: text_id(v) if isinstance(v, str) else v for k, v in UI.items()}
 
+# The same stat has several texts, and each language its own words, so the
+# planner finds them by these names.
+STATS = {
+    "hp": ["Health"], "mana": ["Mana"], "stamina": ["Stamina"], "hpRegen": ["Health Regeneration"], "manaRegen": ["Mana Regeneration"], "staminaRegen": ["Stamina Regeneration"],
+    "crit": ["Critical Strike Chance"], "critMelee": ["Melee Critical Strike Chance"], "critRanged": ["Ranged Critical Strike Chance"], "critMagic": ["Magical Critical Strike Chance"],
+    "critDamage": ["Critical Strike Damage"], "melee": ["Melee Damage"], "ranged": ["Ranged Damage"], "magic": ["Magic Damage"],
+    "oneHanded": ["One-Handed Melee Damage"], "twoHanded": ["Two-Handed Melee Damage"], "dagger": ["Dagger Damage"], "greatsword": ["Greatsword Damage"],
+    "bow": ["Bow Damage"], "wand": ["Wand Damage"], "staff": ["Staff Damage"], "all": ["Damage Multiplier"],
+    "fire": ["All Magic Fire Damage"], "ice": ["All Magic Ice Damage"], "lightning": ["All Magic Shock Damage"], "fog": ["All Magic Shroud Damage"],
+    "cut": ["All Cut Damage"], "blunt": ["All Blunt Damage"], "pierce": ["All Pierce Damage"],
+    "sometimes": ["Merciless Attack Damage", "Backstab Damage", "Sneak Attack Damage", "Skillshot Damage", "Damage against Melee enemies", "Damage against Ranged enemies", "Damage against Magical enemies",
+                  "Damage against Hollow", "Damage against Fell", "Damage against Scavenger", "Damage against Vukah", "Damage against Wildlife and Wildbeasts", "Damage against Drak", "Damage against Flying enemies"],
+    "leech": ["Health Leech"], "resist": ["Frost Resistance", "Ice Resistance", "Fire Resistance", "Shock Resistance", "Poison Resistance", "Shroud Resistance", "Cutting Resistance", "Blunt Resistance", "Piercing Resistance"],
+    "speed": ["Attack Speed", "Draw Speed"],
+}
+WEAPON_KINDS = {"Bow": "bow", "Wand": "wand", "Staff": "staff", "Daggers": "dagger", "Greatsword": "greatsword", "Two-Handed Axe": "twoHanded", "Two-Handed Hammer": "twoHanded",
+                "One-Handed Sword": "oneHanded", "One-Handed Axe": "oneHanded", "One-Handed Club": "oneHanded"}
+strings = [re.sub(r"<[^>]*>", "", english.get(key, "")).strip() for key in used]
+stat_names = {name: [i for i, s in enumerate(strings) if s in names] for name, names in STATS.items()}
+weapon_names = {i: WEAPON_KINDS[s] for i, s in enumerate(strings) if s in WEAPON_KINDS}
+
 compact = dict(ensure_ascii=False, separators=(",", ":"))
-(out / "data.json").write_text(json.dumps({"items": items, "perks": perks}, **compact) + "\n", "utf8")
+(out / "data.json").write_text(json.dumps({"items": items, "perks": perks, "stats": stat_names, "weapons": weapon_names}, **compact) + "\n", "utf8")
 
 jobs = []
 def job(path, name, size, **options):

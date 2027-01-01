@@ -36,7 +36,21 @@ type Item = {
   l?: [min: number, max: number];
 };
 export type ItemClass = "Warrior" | "Ranger" | "Mage";
-type Data = { items: Record<string, Item>; perks: Perk[] };
+/** What the planner weighs, whatever the language calls it. */
+export type StatKey =
+  | "hp" | "mana" | "stamina" | "hpRegen" | "manaRegen" | "staminaRegen" | "crit" | "critMelee" | "critRanged" | "critMagic" | "critDamage"
+  | "melee" | "ranged" | "magic" | "all" | WeaponKind | "fire" | "ice" | "lightning" | "fog" | "cut" | "blunt" | "pierce"
+  | "sometimes" | "leech" | "resist" | "speed";
+export type WeaponKind = "oneHanded" | "twoHanded" | "dagger" | "greatsword" | "bow" | "wand" | "staff";
+type Data = { items: Record<string, Item>; perks: Perk[]; stats: Record<StatKey, number[]>; weapons: Record<string, WeaponKind> };
+/** An item as the planner sees it: everything it does, enhancements included. */
+export type Effects = {
+  stats: Partial<Record<StatKey, number>>;
+  armor: [physical: number, magical: number];
+  block: number;
+  weapon?: { kind: WeaponKind; damage: number; shares: Partial<Record<DamageType, number>> };
+  skills: [node: string, levels: number][];
+};
 export type GearText =
   | ItemKind | DamageType | "rarity0" | "rarity1" | "rarity2" | "rarity3" | "rarity4" | "equipped" | "enhancements" | "actionBar"
   | "block" | "power" | "backpackExtension" | "rangedPower" | "longRange" | "upgradeAt" | "currentLevel" | "ofBaseDamage" | "currentActionBar"
@@ -98,7 +112,10 @@ export type PerkLine = {
 export type Stat = { name: string; value: number; format: Value[2]; signed: 0 | 1 };
 
 export class Items {
-  constructor(private data: Data, private texts: Texts, private locale: string) {}
+  private statOf: ReadonlyMap<number, StatKey>;
+  constructor(private data: Data, private texts: Texts, private locale: string) {
+    this.statOf = new Map(Object.entries(data.stats).flatMap(([key, texts]) => texts.map((text) => [text, key as StatKey] as const)));
+  }
 
   has = (id: number) => id in this.data.items;
   kind = (id: number): ItemKind | undefined => this.data.items[id]?.s;
@@ -155,6 +172,35 @@ export class Items {
         return (perk.v ?? []).flatMap(stat);
       }),
     ];
+  };
+  effects = (item: GearItem): Effects => {
+    const entry = this.data.items[item.id];
+    const stats: Effects["stats"] = {}, skills: Effects["skills"] = [];
+    const armor = this.armor(item) ?? [0, 0], damage = this.damage(item);
+    const kind = this.data.weapons[entry?.w ?? -1];
+    const shares = new Map<DamageType, number>(damage?.types);
+    const add = ([text, value]: Value) => {
+      const key = this.statOf.get(text);
+      if (!key || !value) return;
+      // A speed is the weapon's own, and the last one said is the one that holds.
+      stats[key] = key === "speed" ? value : (stats[key] ?? 0) + value;
+    };
+    entry?.v?.forEach(add);
+    const first = (item.level ?? 0) - (item.up ?? 0) + 1;
+    (entry?.p ?? []).slice(0, item.up ?? 0).forEach((index, i) => {
+      const perk = this.data.perks[index];
+      if (!perk) return;
+      if (perk.s) skills.push([String(perk.s[0]), perk.s[1]]);
+      else if (perk.a) for (const [type, share] of Object.entries(perk.a)) armor[["cut", "pierce", "blunt"].includes(type) ? 0 : 1] += Math.round(armorBase(first + i) * share) / 3;
+      else if (perk.d) for (const [type, share] of Object.entries(perk.d) as [DamageType, number][]) shares.set(type, (shares.get(type) ?? 0) + damageBase(item.level ?? 0) * (entry.d?.[0] ?? 1) * share);
+      else perk.v?.forEach(add);
+    });
+    const typed = [...shares.values()].reduce((sum, n) => sum + n, 0);
+    const total = damage ? (damage.types.length ? typed : damage.total + typed) : 0;
+    return {
+      stats, armor, skills, block: this.block(item) ?? 0,
+      ...(damage && kind ? { weapon: { kind, damage: total, shares: Object.fromEntries([...shares].map(([type, n]) => [type, n / Math.max(1, total)])) } } : {}),
+    };
   };
   show = ({ value, format, signed }: Stat): string => formatValue([0, value, format, signed], this.locale) ?? "";
 

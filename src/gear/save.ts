@@ -6,6 +6,7 @@
 // count), then skills, active effects, worn items and the two bags.
 import { decompress } from "fzstd";
 import { SkillNodes } from "../core";
+import type { Person } from "../figure/Figure";
 
 /** Where an item was: worn, on the action bar, or in a bag. */
 export type Place = "worn" | "bar" | "bag";
@@ -27,6 +28,7 @@ export type Character = {
   skills: Record<string, number>;
   unknownSkills: number;
   items: SavedItem[];
+  look: Person;
 };
 
 export class SaveError extends Error {
@@ -107,6 +109,9 @@ export const readCharacter = (file: Uint8Array): Character => {
   if (!block) throw new SaveError("no-character");
   const r = new Reader(block);
   try {
+    // Before the level: which body, voice, face and hair, and five colours.
+    r.at = 5;
+    const look: Person = { face: r.u32(), hair: r.u32(), beard: r.u32(), colors: [r.u32(), r.u32(), r.u32(), r.u32(), r.u32()] };
     r.at = 0x3a;
     const playerLevel = r.u32();
     r.skip(4);
@@ -152,7 +157,7 @@ export const readCharacter = (file: Uint8Array): Character => {
       // An emptied slot remembers what was in it.
       if (item.count) items.push(item);
     }
-    return { playerLevel, skills, unknownSkills, items };
+    return { playerLevel, skills, unknownSkills, items, look };
   } catch (error) {
     throw error instanceof SaveError ? error : new SaveError("unreadable");
   }

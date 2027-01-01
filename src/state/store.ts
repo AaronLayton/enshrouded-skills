@@ -16,6 +16,7 @@ import {
   type SkillBuild,
   type SkillSelection,
 } from "../core";
+import type { Person } from "../figure/Figure";
 import { readGear, type Gear } from "../gear/gear";
 import type { Character, SavedItem } from "../gear/save";
 import { inUnlockOrder } from "../share/order";
@@ -37,6 +38,8 @@ export type State = {
   gear: Gear;
   /** Everything a loaded save had, for the backpack and for choosing gear. */
   owned: SavedItem[];
+  /** What the loaded character looks like. */
+  look: Person | null;
 };
 type Saved = Partial<Omit<State, "selectable">>;
 
@@ -67,6 +70,7 @@ let state: State = {
   name: typeof saved.name === "string" ? cleanName(saved.name) : "",
   gear: readGear(saved.gear),
   owned: Array.isArray(saved.owned) ? saved.owned.filter((item) => item && Number.isInteger(item.id)) : [],
+  look: Array.isArray(saved.look?.colors) ? saved.look : null,
 };
 export const savedLocale = typeof saved.locale === "string" ? saved.locale : undefined;
 
@@ -151,6 +155,7 @@ export const loadCharacter = (character: Character, gear: Gear): LoadReport => {
     playerLevel: Math.min(MAX_PLAYER_LEVEL, Math.max(1, character.playerLevel)),
     gear,
     owned: character.items,
+    look: character.look,
     name: "",
   });
   return { removed, disconnected, clamped, differentTree: character.unknownSkills > 0 };

@@ -7,6 +7,12 @@ type Data = {
   /** [model, body parts it hides, three colours as 0xBBGGRR] */
   items: Record<string, number[]>;
   body: number[][];
+  /** What a character can look like: [head, which body], the bodies, hair and beards. */
+  faces: Record<string, [head: number, body: number]>;
+  bodies: number[][][];
+  hairs: Record<string, number>;
+  /** A tint, or for hair its eight shades. */
+  colors: Record<string, number | number[]>;
   models: Model[];
   /** [u scale, v scale, tinted, cut out, two-sided] */
   materials: [number, number, 0 | 1, 0 | 1, 0 | 1][];
@@ -14,11 +20,14 @@ type Data = {
 };
 type Part = { vao: WebGLVertexArrayObject; count: number; material: number };
 type Look = { albedo: WebGLTexture; surface: WebGLTexture; rough: WebGLTexture; tint: WebGLTexture };
-type Worn = { base: Float32Array; model: Model; parts: Part[]; looks: Look[]; colors: Float32Array };
+/** Who wears it, as a save names it. */
+export type Person = { face: number; hair: number; beard: number; colors: [hair: number, beard: number, skin: number, brow: number, eye: number] };
+type Dressed = { base: number; shades: number[] | null; piece: number[] };
+type Worn = { base: Float32Array; shades: Float32Array | null; model: Model; parts: Part[]; looks: Look[]; colors: Float32Array };
 
 const TILE = 256, MASK = 512;
 const WHITE = 0xffffff;
-const HAIR = 1;
+const HEAD = 0, HAIR = 1, BEARD = 3;
 /** Skin and hair come white, for the player to colour. Linear, like all tints. */
 const SKIN_COLOR = 0x4a68a0, HAIR_COLOR = 0x0c1a38;
 const FACING = 0.3;
@@ -74,7 +83,7 @@ export class Figure {
     ["aPosition", "aNormal", "aUv", "aJoints", "aWeights"].forEach((name, i) => gl.bindAttribLocation(program, i, name));
     gl.linkProgram(program);
     this.program = program;
-    for (const name of ["uView", "uProjection", "uLow", "uSpan", "uScale", "uColors", "uCut", "uAlbedo", "uSurface", "uRough", "uTint", "uBase"]) this.at[name] = gl.getUniformLocation(program, name);
+    for (const name of ["uView", "uProjection", "uLow", "uSpan", "uScale", "uColors", "uCut", "uAlbedo", "uSurface", "uRough", "uTint", "uBase", "uHair", "uFade", "uShades"]) this.at[name] = gl.getUniformLocation(program, name);
     gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, "Bones"), 0);
     this.bones = gl.createBuffer()!;
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.bones);
@@ -83,7 +92,7 @@ export class Figure {
   }
 
   /** Dresses the figure. The old clothes stay on until the new ones are in. */
-  async wear(ids: readonly number[]) {
+  async wear(ids: readonly number[], person: Person | null = null) {
     const turn = ++this.wanted;
     const data = await this.data;
     this.skeleton ??= new Skeleton(data.bones);
@@ -91,13 +100,13 @@ export class Figure {
     const hidden = pieces.reduce((bits, [, hides]) => bits | hides, 0);
     // The game squeezes hair under a hat; here it goes.
     const hat = pieces.some(([model]) => data.models[model].o[1] > 1.4);
-    const body = data.body.filter(([, part]) => !(hidden & (1 << part)) && !(hat && part === HAIR));
-    const all = [...body.map(([model, part]) => ({ base: part === HAIR ? HAIR_COLOR : WHITE, piece: [model, 0, SKIN_COLOR] })), ...pieces.map((piece) => ({ base: WHITE, piece }))];
+    const body = this.body(data, person).filter(({ part }) => !(hidden & (1 << part)) && !(hat && part === HAIR));
+    const all: Dressed[] = [...body, ...pieces.map((piece) => ({ base: WHITE, shades: null, piece }))];
     const worn = await Promise.all(
-      all.map(async ({ base, piece: [number, , ...colors] }): Promise<Worn> => {
+      all.map(async ({ base, shades, piece: [number, , ...colors] }): Promise<Worn> => {
         const model = data.models[number];
         const [parts, looks] = await Promise.all([this.mesh(number), Promise.all(model.p.map(([, , material]) => this.look(material)))]);
-        return { model, parts, looks, base: rgb(base), colors: rgb(...[0, 1, 2].map((i) => colors[i] ?? WHITE)) };
+        return { model, parts, looks, shades: shades && rgb(...shades), base: rgb(base), colors: rgb(...[0, 1, 2].map((i) => colors[i] ?? WHITE)) };
       }),
     );
     if (this.gone || turn !== this.wanted) return;
@@ -106,6 +115,23 @@ export class Figure {
     this.draw();
   }
   private materials: Data["materials"] = [];
+
+  /** The body of whoever wears it: the save's character, or someone plain. */
+  private body(data: Data, person: Person | null): (Dressed & { part: number })[] {
+    const face = person && data.faces[person.face];
+    if (!face) return data.body.map(([model, part]) => ({ part, base: part === HAIR ? HAIR_COLOR : WHITE, shades: null, piece: [model, 0, SKIN_COLOR] }));
+    const [hair, beard, skin, brow, eye] = person.colors.map((id) => data.colors[id]);
+    const one = (color: number | number[] | undefined, other: number) => (typeof color === "number" ? color : other);
+    const tints = [one(skin, SKIN_COLOR), one(brow, HAIR_COLOR), one(eye, WHITE)];
+    const grown = (part: number, id: number, color: number | number[] | undefined) =>
+      data.hairs[id] === undefined ? [] : [{ part, base: one(color, WHITE), shades: Array.isArray(color) ? color : null, piece: [data.hairs[id], 0] }];
+    return [
+      { part: HEAD, base: WHITE, shades: null, piece: [face[0], 0, ...tints] },
+      ...data.bodies[face[1]].map(([part, model]) => ({ part, base: WHITE, shades: null, piece: [model, 0, ...tints] })),
+      ...grown(HAIR, person.hair, hair),
+      ...grown(BEARD, person.beard, beard),
+    ];
+  }
 
   private mesh = once(async (number: number): Promise<Part[]> => {
     const { gl } = this;
@@ -237,7 +263,9 @@ export class Figure {
     gl.uniform1i(this.at.uSurface, 1);
     gl.uniform1i(this.at.uRough, 2);
     gl.uniform1i(this.at.uTint, 3);
-    for (const { model, parts, looks, base, colors } of this.worn) {
+    for (const { model, parts, looks, base, shades, colors } of this.worn) {
+      gl.uniform1i(this.at.uHair, shades ? 1 : 0);
+      if (shades) gl.uniform3fv(this.at.uShades, shades);
       gl.uniform3fv(this.at.uLow, model.o);
       gl.uniform3fv(this.at.uSpan, model.s);
       gl.uniform3fv(this.at.uColors, colors);
@@ -252,7 +280,20 @@ export class Figure {
           gl.bindTexture(gl.TEXTURE_2D, texture);
         });
         gl.bindVertexArray(vao);
-        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+        const draw = () => gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+        if (!cut || !shades) return draw();
+        // Strands and stubble cover part of a pixel. That leaves the canvas
+        // itself see-through, so what was drawn is made solid again.
+        gl.uniform1i(this.at.uFade, 1);
+        gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+        draw();
+        gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+        gl.uniform1i(this.at.uFade, 0);
+        gl.colorMask(false, false, false, true);
+        gl.depthFunc(gl.EQUAL);
+        draw();
+        gl.depthFunc(gl.LESS);
+        gl.colorMask(true, true, true, true);
       });
     }
     gl.bindVertexArray(null);

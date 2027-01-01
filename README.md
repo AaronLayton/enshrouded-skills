@@ -1,10 +1,12 @@
-# Enshrouded Skill Tree
+# Enshrouded Skill Tree, Gear and Map
 
-The skill tree from [Enshrouded](https://enshrouded.com), rebuilt for the browser to look, move and sound like the one in the game. Plan a build, share it as a link, and open links made on [enshrouded-skill-tree.com](https://www.enshrouded-skill-tree.com).
+The skill tree, character screens and world map from [Enshrouded](https://enshrouded.com), rebuilt for the browser to look, move and sound like the ones in the game. Plan a build, share it as a link, and open links made on [enshrouded-skill-tree.com](https://www.enshrouded-skill-tree.com).
 
 **Live: https://enshrouded-skills.vercel.app**
 
 ![The skill tree with a skill card open](docs/screenshot.webp)
+
+![The world map with every marker shown](docs/map.webp)
 
 ![The Character page wearing a full set](docs/character.webp)
 
@@ -12,8 +14,10 @@ The skill tree from [Enshrouded](https://enshrouded.com), rebuilt for the browse
 
 - The whole tree in WebGL2, drawn from the game's own textures and its own layout settings: pulsing links, class-coloured glows, parallax clouds, class names that fade with the direction you look, and the opening, zoom and card behaviour measured from a 1440p recording.
 - Plans by the game's rules: point costs, connections, levels, and the points your player level and explored biomes give you.
-- Plans gear on the game's Character and Backpack screens: every item in the game with its own picture, card, rarity, level and enhancements, and a figure that wears the armour. Search by name, skill or stat, see what it all adds up to, or start from the strongest set of a class.
-- Loads your own character from its save file: skills, level, what it wears and everything in its bags. The file is read in your browser and goes nowhere else. Gear can then be picked from what you own.
+- Plans gear on the game's Character and Backpack screens: every item in the game with its own picture, card, rarity, level and enhancements, and a figure that wears the armour. Search by name, skill or stat, see what it all adds up to, or have it fill in the best set for damage, survival or both, from every item or only the ones you own.
+- The whole world map, drawn the way the game draws it, with nothing hidden: about 4,650 places in 36 kinds (altars, spires, roots, vaults, dungeons, bosses, craftspeople, lore, chests and more) and where every plant and loose resource can be gathered. Filter, search, list by region, drop a waypoint and share a link to a spot.
+- Shows how far you have got: load your character's and your world's save, and the map shades what you have not uncovered, ticks what is done, and lists what is left in each region.
+- Loads your own character from its save file: face, hair, skills, level, what it wears and everything in its bags. The file is read in your browser and goes nowhere else. Gear can then be picked from what you own.
 - Keeps builds in your browser, and shares them as links that carry skills, gear, weapons, spells and a name.
 - Worn gear that raises a skill shows on the tree with the game's green badge and "+1".
 - 15 languages, using the game's own wording where it has one.
@@ -26,13 +30,16 @@ The skill tree from [Enshrouded](https://enshrouded.com), rebuilt for the browse
 | Right-click or Delete | Refund it |
 | Drag, wheel, pinch | Move and zoom |
 | Arrow keys, Enter | Move between skills, open one |
-| N / B / H | Character, backpack, skills |
+| M / N / B / H | Map, character, backpack, skills |
+| On the map: 1 / 2 / C | People & places, markers, recenter |
 | F / T / C / R / P | Search, whole tree, share, reset, settings |
 | Esc | Back; on the tree, closes it (H reopens) |
 
 ## Your save
 
-Open Character and choose **Load my save**, or drop the file anywhere on the page. With Steam on Windows it is normally `C:\Program Files (x86)\Steam\userdata\<your number>\1203620\remote\character0.ksd` (`character1`, `character2`… for more characters). Chests are kept in the world's save, which is not read, and so is the Flame level, which you can set under Settings.
+Open Character and choose **Load my save**, or drop the file anywhere on the page. With Steam on Windows it is normally `C:\Program Files (x86)\Steam\userdata\<your number>\1203620\remote\character0.ksd` (`character1`, `character2`… for more characters). 
+
+The world's save, `world0.ksd`, is in the same folder. On the map, load both together: the character's knows which land is uncovered and what was found, the world's knows its altars, its Flame level, and which bosses, roots, vaults and special chests are done. The game does not record most ordinary chests or about 60 of the points of interest, so those are shown without a tick. What is inside your own storage chests is not read.
 
 ## Links
 
@@ -44,6 +51,7 @@ Swap the domain of an enshrouded-skill-tree.com link for this site's and the sam
 | `?code=<base64 JSON>` | The whole build in their format. Read and written by both sites. |
 | `?focus=<node id>` | Opens one skill. |
 | `?b=<base64url>` | This site's own short link: the whole build in about 80 characters, with no database. The format is described in `src/share/compact.ts`. |
+| `?map=<x>,<z>,<zoom>`, `&pin` | A spot on the map in the game's own metres, and a waypoint on it. |
 | `&g=<base64url>`, `&n=<name>` | With `?b=`: the gear (`src/gear/gear.ts`) and what the build is called. |
 
 ## Running it
@@ -63,13 +71,24 @@ npm run build
 | `src/ui` | The HUD, cards, dialogs and input |
 | `src/gear`, `public/items` | Save reader, gear rules and the item data |
 | `src/figure`, `public/figure` | The figure that wears the armour, and its models |
+| `src/map`, `public/map` | The map's renderer, its places, and progress read from saves |
 | `src/core` | Skill data and planner rules, from rossicler's project |
 | `src/share`, `api` | Links in and out |
 | `tools/build-assets.py` | Packs textures and sounds taken from an installed copy of the game |
 | `tools/build-items.py` | Turns unpacked item and enhancement records, and the game's item pictures, into `public/items` |
-| `tools/build-figure.py` | Turns unpacked armour models into `public/figure` |
+| `tools/build-figure.py` | Turns unpacked armour, face and hair models into `public/figure` |
+| `tools/build-map.py` | Turns unpacked terrain maps, markers and placed objects into `public/map` |
 
-After a game update, `src/core` needs the new data and the three tools a fresh set of extracted files. Issues and pull requests are welcome.
+After a game update, `src/core` needs the new data and the four tools a fresh set of extracted files. Issues and pull requests are welcome.
+
+## What is exact, and what is not
+
+Positions, names, pictures, item numbers and skill rules come from the game's files. These parts are worked out or judged by eye:
+
+- The best-set planner is an estimate. The game does not publish how damage and armour meet, and effects that only sometimes apply count for a fifth.
+- How fast the shroud drifts on the map, and how contour lines thin out from afar.
+- The figure's pose and lighting. Both body types share one set of body models.
+- Ore veins are part of the terrain itself and are not on the map.
 
 ## Credits and licence
 

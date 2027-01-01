@@ -17,6 +17,7 @@ import { Search } from "./ui/Search";
 import { SkillCard } from "./ui/SkillCard";
 import { TreeStage, type StageHandle } from "./ui/TreeStage";
 import { Key } from "./ui/bits";
+import { WorldMap, readMapLink, type MapHandle } from "./ui/WorldMap";
 
 type Open =
   | { kind: "skill"; id: string }
@@ -40,10 +41,12 @@ export const App = () => {
   const [searching, setSearching] = useState(false);
   const [matches, setMatches] = useState<ReadonlySet<string> | null>(null);
   const [closed, setClosed] = useState(false);
-  const [page, setPage] = useState<Page>("skills");
+  const [mapLink] = useState(() => readMapLink(new URLSearchParams(location.search)));
+  const [page, setPage] = useState<Page>(mapLink ? "world" : "skills");
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
   const stage = useRef<StageHandle>(null);
   const tip = useRef<HTMLDivElement>(null);
+  const map = useRef<MapHandle>(null);
 
   const t = useCallback((key: TextKey, values?: Record<string, string | number>) => translate(locale, key, values), [locale]);
   const say = useCallback((text: string) => setToast((last) => ({ text, n: (last?.n ?? 0) + 1 })), []);
@@ -110,8 +113,19 @@ export const App = () => {
   const openSave = useCallback(
     async (file: File) => {
       try {
-        const [{ readCharacter }, bytes, known] = await Promise.all([import("./gear/save"), file.arrayBuffer(), loadItems(getState().locale)]);
-        const character = readCharacter(new Uint8Array(bytes));
+        const [{ readCharacter }, { addSave }, buffer, known] = await Promise.all([import("./gear/save"), import("./map/progress"), file.arrayBuffer(), loadItems(getState().locale)]);
+        const bytes = new Uint8Array(buffer);
+        const { kind, flame } = addSave(bytes);
+        if (flame) updateSettings({ flameLevel: flame });
+        const { levels, gear } = getState();
+        // On the map a save is there for its progress, so a build being planned stays as it is.
+        if (kind === "world" || (page === "world" && Object.keys(levels).length + Object.keys(gear).length > 0)) {
+          say(t(kind === "world" ? "mapWorldLoaded" : "mapCharacterLoaded"));
+          void play("select");
+          if (kind === "world" && page !== "world") setPage("world");
+          return;
+        }
+        const character = readCharacter(bytes);
         stage.current?.snap();
         loadCharacter(character, gearFromSave(character.items, known.kind));
         say(t("saveLoaded", { level: character.playerLevel, skills: Object.keys(character.skills).length, items: character.items.length }));
@@ -122,16 +136,18 @@ export const App = () => {
         void play("failed");
       }
     },
-    [say, t],
+    [page, say, t],
   );
   // A save can be dropped anywhere on the page.
   useEffect(() => {
     const over = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
     const drop = (e: DragEvent) => {
-      const file = e.dataTransfer?.files[0];
-      if (!file) return;
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (!files.length) return;
       e.preventDefault();
-      void openSave(file);
+      void (async () => {
+        for (const file of files) await openSave(file);
+      })();
     };
     addEventListener("dragover", over);
     addEventListener("drop", drop);
@@ -229,6 +245,18 @@ export const App = () => {
       }
       const tab = PAGE_KEYS.get(letter);
       if (tab) actions.current.goTo(tab);
+      else if (page === "world") {
+        if (e.key === "Escape") map.current?.back() || actions.current.goTo("skills");
+        else if (letter === "F") map.current?.search();
+        else if (letter === "C") map.current?.recenter();
+        else if (letter === "L") map.current?.locate();
+        else if (letter === "1") map.current?.people();
+        else if (letter === "2") map.current?.panel();
+        else if (letter === "+" || letter === "=") map.current?.zoom(1);
+        else if (letter === "-") map.current?.zoom(-1);
+        else if (OTHER_TAB_KEYS.has(letter)) say(t("notHere"));
+        else return;
+      }
       else if (letter === "C") setOpen({ kind: "share" });
       else if (page !== "skills") {
         if (e.key === "Escape") actions.current.goTo("skills");
@@ -327,7 +355,8 @@ export const App = () => {
         )}
         <div className="veil" />
       </div>
-      {page !== "skills" && !closed && (
+      {page === "world" && !closed && <WorldMap ref={map} t={t} locale={locale} items={items} paused={!!open} link={mapLink} onFile={(file) => void openSave(file)} onClose={() => goTo("skills")} toast={say} />}
+      {page !== "skills" && page !== "world" && !closed && (
         <GearPage page={page} items={items} t={t} locale={locale} onFile={(file) => void openSave(file)} onClose={() => goTo("skills")} onShare={() => setOpen({ kind: "share" })} onSource={(source) => void openSource(source)} toast={say} />
       )}
       <TopBar t={t} page={page} onPage={goTo} keysHidden={!!open} onOtherTab={() => say(t("notHere"))} />
