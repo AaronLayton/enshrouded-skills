@@ -41,7 +41,6 @@ export const App = () => {
   const [matches, setMatches] = useState<ReadonlySet<string> | null>(null);
   const [closed, setClosed] = useState(false);
   const [page, setPage] = useState<Page>("skills");
-  const [picking, setPicking] = useState(false);
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
   const stage = useRef<StageHandle>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -222,7 +221,7 @@ export const App = () => {
   actions.current = { closeTree, openTree, unlock, refund, goTo };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (open || picking || e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.target as HTMLElement).closest("input, select, textarea")) return;
+      if (open || e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.target as HTMLElement).closest("input, select, textarea")) return;
       const letter = e.key.toUpperCase();
       if (closed) {
         if (letter === "H" || e.key === "Enter" || e.key === "Escape") actions.current.openTree();
@@ -252,7 +251,7 @@ export const App = () => {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [open, closed, searching, page, picking, say, t]);
+  }, [open, closed, searching, page, say, t]);
 
   const labels = useMemo(() => Object.fromEntries(CLASS_HINTS.map(({ nameKey }) => [nameKey, t(`class_${nameKey}` as TextKey)])), [t]);
   const nodeState = (id: string): NodeState => (state.levels[id] ? "activated" : state.selectable.has(id) ? "inreach" : "outofreach");
@@ -283,7 +282,7 @@ export const App = () => {
     );
   }
   return (
-    <main className="screen" data-ready={ready || undefined} data-closed={closed || undefined} data-modal={open || picking ? "" : undefined} data-page={page}>
+    <main className="screen" data-ready={ready || undefined} data-closed={closed || undefined} data-modal={open ? "" : undefined} data-page={page}>
       <h1 className="sr-only">Enshrouded {t("skills")}</h1>
       <div className="world" inert={closed || page !== "skills"}>
         <TreeStage
@@ -329,9 +328,9 @@ export const App = () => {
         <div className="veil" />
       </div>
       {page !== "skills" && !closed && (
-        <GearPage page={page} items={items} t={t} locale={locale} onFile={(file) => void openSave(file)} onClose={() => goTo("skills")} onShare={() => setOpen({ kind: "share" })} onModal={setPicking} />
+        <GearPage page={page} items={items} t={t} locale={locale} onFile={(file) => void openSave(file)} onClose={() => goTo("skills")} onShare={() => setOpen({ kind: "share" })} onSource={(source) => void openSource(source)} toast={say} />
       )}
-      <TopBar t={t} page={page} onPage={goTo} keysHidden={!!open || picking} onOtherTab={() => say(t("notHere"))} />
+      <TopBar t={t} page={page} onPage={goTo} keysHidden={!!open} onOtherTab={() => say(t("notHere"))} />
       {hovered && !open && !closed && SkillNodes.nodes[hovered] && (
         <div ref={tip} key={hovered} className="tip" role="tooltip">
           {card(hovered, false)}

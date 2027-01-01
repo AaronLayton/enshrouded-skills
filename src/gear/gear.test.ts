@@ -6,6 +6,7 @@ import { SkillNodes } from "../core";
 import { compactLink, readPasted } from "../share/links";
 import { Items, bonusLevels, skillBoosts } from "./data";
 import { COUNTS_ON_TREE, WORN, decodeGear, encodeGear, gearFromSave, kindsFor, place, readGear, type Gear } from "./gear";
+import { armorTotals, suggest, totals } from "./plan";
 import { readCharacter } from "./save";
 
 const folder = join(__dirname, "../../public/items");
@@ -120,6 +121,32 @@ describe("item data", () => {
     const staff = items.perks({ id: idOf("Crystalwater Staff"), level: 50, max: 5, up: 5 }).map((p) => p.text);
     expect(staff).toEqual(["+3 Mana Currents", "+4.2 Fire Magic Damage", "+2 Healer", "+2% Mana Leech", "+6% Critical Strike Chance"]);
     expect(items.values(idOf("Flame Arcanist Boots"))).toContainEqual({ name: "Wet Duration Reduction", value: "1:30 min" });
+  });
+  it("adds per level what the game lists beside each enhancement", () => {
+    const gains = (name: string, level: number) => items.perks({ id: idOf(name), level, max: 5, up: 5 }).map((p) => p.gain);
+    expect(gains("Flame Arcanist Hat", 50)).toEqual(["+1/+2", "+1/+2", "+1/+3", "+2/+2", "+1/+3"]);
+    expect(gains("Crystalwater Staff", 50)).toEqual(["+1", "+1", "+1", "+0", "+1"]);
+    expect(gains("Eternal Light Burst II", 50)).toEqual(["+1", "+0", "+0", "+0", "+1"]);
+    expect(items.block({ id: idOf("Golden Bulwark Shield"), level: 42 })).toBe(41);
+  });
+  it("adds up what is worn, and leaves out what is carried", () => {
+    const boots = { id: idOf("Flame Arcanist Boots"), level: 45, max: 5, up: 0 };
+    const staff = { id: idOf("Crystalwater Staff"), level: 50, max: 5, up: 5 };
+    expect(totals({ 9: boots, 16: staff }, items)).toEqual(totals({ 9: boots }, items));
+    expect(totals({ 9: boots }, items).length).toBeGreaterThan(0);
+    const node = (type: string) => Object.keys(SkillNodes.nodes).find((id) => SkillNodes.nodes[id].type === type)!;
+    expect(armorTotals({ 9: boots }, items, {})).toEqual([28, 56]);
+    expect(armorTotals({ 9: boots }, items, { [node("HEAVY_PLATES")]: 3, [node("SHINY_PLATES")]: 1 })).toEqual([31, 58]);
+  });
+  it("suggests a full set of the class, or only what is owned", () => {
+    for (const cls of ["Warrior", "Ranger", "Mage"] as const) {
+      const gear = suggest({}, cls, items, null);
+      for (const slot of [5, 6, 7, 8, 9, 10, 11]) expect(items.class(gear[slot].id), `${cls} ${slot}`).toBe(cls);
+      expect(gear[10].id).not.toBe(gear[11].id);
+    }
+    expect(suggest({ 16: { id: idOf("Crystalwater Staff"), level: 50 } }, "Warrior", items, null)[16]).toBeUndefined();
+    const hat = { id: idOf("Flame Arcanist Hat"), level: 45, max: 5, up: 0 };
+    expect(suggest({}, "Mage", items, [{ ...hat, level: 40 }, hat])).toEqual({ 5: hat });
   });
   it("counts worn gear on the tree, and nothing else", () => {
     const ring = { id: idOf("Ring of Thundersnow"), level: 45, max: 5, up: 5 };

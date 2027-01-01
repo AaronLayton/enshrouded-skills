@@ -6,12 +6,16 @@ The skill tree from [Enshrouded](https://enshrouded.com), rebuilt for the browse
 
 ![The skill tree with a skill card open](docs/screenshot.webp)
 
+![The Character page wearing a full set](docs/character.webp)
+
 ## What it does
 
 - The whole tree in WebGL2, drawn from the game's own textures and its own layout settings: pulsing links, class-coloured glows, parallax clouds, class names that fade with the direction you look, and the opening, zoom and card behaviour measured from a 1440p recording.
 - Plans by the game's rules: point costs, connections, levels, and the points your player level and explored biomes give you.
-- Loads your own character from its save file: skills, level, what it wears and everything in its bags. The file is read in your browser and goes nowhere else.
-- Builds carry gear, weapons, spells and a name as well as skills. Worn gear that raises a skill shows on the tree with the game's green badge and "+1".
+- Plans gear on the game's Character and Backpack screens: every item in the game with its own picture, card, rarity, level and enhancements, and a figure that wears the armour. Search by name, skill or stat, see what it all adds up to, or start from the strongest set of a class.
+- Loads your own character from its save file: skills, level, what it wears and everything in its bags. The file is read in your browser and goes nowhere else. Gear can then be picked from what you own.
+- Keeps builds in your browser, and shares them as links that carry skills, gear, weapons, spells and a name.
+- Worn gear that raises a skill shows on the tree with the game's green badge and "+1".
 - 15 languages, using the game's own wording where it has one.
 - Works with mouse, keyboard and touch.
 
@@ -28,7 +32,7 @@ The skill tree from [Enshrouded](https://enshrouded.com), rebuilt for the browse
 
 ## Your save
 
-Open Character and choose **Load my save**, or drop the file anywhere on the page. With Steam Cloud on, it is `Steam\userdata\<your number>\1203620\remote\character0.ksd` (`character1`, `character2`… for more characters). Chests are kept in the world's save, which is not read, and so is the Flame level, which you can set under Settings.
+Open Character and choose **Load my save**, or drop the file anywhere on the page. With Steam on Windows it is normally `C:\Program Files (x86)\Steam\userdata\<your number>\1203620\remote\character0.ksd` (`character1`, `character2`… for more characters). Chests are kept in the world's save, which is not read, and so is the Flame level, which you can set under Settings.
 
 ## Links
 
@@ -58,17 +62,19 @@ npm run build
 | `src/render` | The WebGL renderer. `config.ts` holds the game's look: sizes, colours, pulse, parallax |
 | `src/ui` | The HUD, cards, dialogs and input |
 | `src/gear`, `public/items` | Save reader, gear rules and the item data |
+| `src/figure`, `public/figure` | The figure that wears the armour, and its models |
 | `src/core` | Skill data and planner rules, from rossicler's project |
 | `src/share`, `api` | Links in and out |
 | `tools/build-assets.py` | Packs textures and sounds taken from an installed copy of the game |
-| `tools/build-items.py` | Turns unpacked item and enhancement records into `public/items` |
+| `tools/build-items.py` | Turns unpacked item and enhancement records, and the game's item pictures, into `public/items` |
+| `tools/build-figure.py` | Turns unpacked armour models into `public/figure` |
 
-After a game update, `src/core` needs the new data and the two tools a fresh set of extracted files. Issues and pull requests are welcome.
+After a game update, `src/core` needs the new data and the three tools a fresh set of extracted files. Issues and pull requests are welcome.
 
 ## Credits and licence
 
 - Skill data, planner rules and many translations come from [rossicler/enshrouded-skill-tree](https://github.com/rossicler/enshrouded-skill-tree), which in turn credits [Glitchiz](https://www.youtube.com/@Glitchiz) for some of its assets. This code is licensed the same way, under the [GPL-3.0](LICENSE) or later.
-- The save format was worked out with the help of the notes and tools published by [nicolasferreiraxn](https://github.com/nicolasferreiraxn/Enshrouded-Save-Editor), [PeteMichaud](https://github.com/PeteMichaud/enshrouded-save-editor) and [tremtyachiysr-boop](https://github.com/tremtyachiysr-boop/enshrouded-game-editor). The armour and damage formulas are from the first.
+- The save format was worked out with the help of the notes and tools published by [nicolasferreiraxn](https://github.com/nicolasferreiraxn/Enshrouded-Save-Editor), [PeteMichaud](https://github.com/PeteMichaud/enshrouded-save-editor) and [tremtyachiysr-boop](https://github.com/tremtyachiysr-boop/enshrouded-game-editor). The armour and damage formulas are from the first. How much a shield blocks was worked out from the numbers the game shows, so it may be a point off on some shields.
 - The typefaces are [Alegreya](https://github.com/huertatipografica/Alegreya) and, for the numbers on the tree, [Philosopher](https://fonts.google.com/specimen/Philosopher) (both SIL Open Font License). The game uses Harmonique Display, a commercial font that can't be shipped here. If it is installed on your computer, the site uses it.
 - The game's artwork, sounds and text belong to Keen Games and are **not** covered by the GPL. See [NOTICE](NOTICE.md).
 

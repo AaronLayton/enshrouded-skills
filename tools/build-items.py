@@ -4,13 +4,30 @@
 
 <dir> holds ItemInfo/*.json and Perk/*.json (kfc-parser unpack), loca/<lang>
 (the game's text files), bundle.json (the UI bundle, for its text ids),
-icons.json (item id -> picture), icons/<picture>.png and art/*.png (decoded
-textures, premultiplied alpha as in the game). Writes public/items/*.
+icons.json (item id -> picture), perkicons.json (image guid -> texture),
+icons/<picture>.png and art/*.png (decoded textures, premultiplied alpha as in
+the game). Writes public/items/*.
+
+Every item's finished icon is a UiTextureResource under the item's own guid.
 """
 import json, re, struct, sys, uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
 from PIL import Image
+
+# The DOM expects straight alpha. Pictures keep their shape in a square.
+def straight(path, size):
+    a = np.array(Image.open(path).convert("RGBA")).astype(np.float32)
+    alpha = a[..., 3:4]
+    a[..., :3] = np.where(alpha > 0, np.minimum(255, a[..., :3] * 255 / np.maximum(alpha, 1)), 0)
+    im = Image.fromarray(a.round().astype(np.uint8))
+    im.thumbnail((size, size), Image.LANCZOS)
+    return im
+
+def convert(job):
+    path, target, size, options = job
+    straight(path, size).save(target, "WEBP", method=5, **options)
 
 src = Path(sys.argv[1])
 root = Path(__file__).resolve().parent.parent
@@ -72,10 +89,12 @@ def shares(distribution, names=None):
             got[k] = round(v, 4)
     return got
 
-perks, perk_index = [], {}
+perk_icons = json.loads((src / "perkicons.json").read_text("utf8"))
+perks, perk_index, perk_pictures = [], {}, {}
 for f in sorted((src / "Perk").glob("*.json")):
     p = json.loads(f.read_text("utf8"))
-    row = {"n": text(p["name"])}
+    row = {"n": text(p["name"]), "i": perk_pictures.setdefault(perk_icons[p["icon"]["image"]], len(perk_pictures))}
+    if text(p["description"]) >= 0: row["t"] = text(p["description"])
     if p["uiValues"]: row["v"] = values(p["uiValues"])
     if p["perkArmorSetup"]["isSet"]: row["a"] = shares(p["perkArmorSetup"]["distribution"])
     if p["damageModifier"]["isSet"]: row["d"] = shares(p["damageModifier"]["distribution"], DAMAGE)
@@ -101,7 +120,7 @@ SLOTS = {"Armour_Head": "head", "Armour_UpperBody": "chest", "Armour_Arms": "arm
 RARITY = ["Common", "Uncommon", "Rare", "Epic", "Legendary"]
 
 icons = json.loads((src / "icons.json").read_text("utf8"))
-pictures = {}  # source picture -> file number
+pictures = set()
 items, unnamed = {}, 0
 for f in sorted((src / "ItemInfo").glob("*.json")):
     i = json.loads(f.read_text("utf8"))
@@ -114,10 +133,14 @@ for f in sorted((src / "ItemInfo").glob("*.json")):
     if i["rarity"] in RARITY[1:]: row["r"] = RARITY.index(i["rarity"])
     if slot in SLOTS: row["s"] = SLOTS[slot]
     picture = icons.get(str(i["itemId"]["value"]))
-    if picture: row["i"] = pictures.setdefault(picture, len(pictures))
+    if picture:
+        row["i"] = picture[:10]
+        pictures.add(picture)
     if row.get("s") and i["category"] != "Consumables":
         if i["weaponCategoryReference"] in WEAPONS: row["w"] = text(WEAPONS[i["weaponCategoryReference"]])
+        weapon = english.get(WEAPONS.get(i["weaponCategoryReference"]), "")
         if i["itemClassAlignment"] != "None": row["c"] = i["itemClassAlignment"]
+        elif weapon and i["damageSetup"]["isSet"]: row["c"] = {"Staff": "Mage", "Wand": "Mage", "Bow": "Ranger", "Daggers": "Ranger"}.get(weapon, "Warrior")
         if i["armorSetup"]["isSet"]:
             a = i["armorSetup"]["distribution"]
             row["a"] = [round(a["physical"], 4), round(a["magical"], 4)]
@@ -130,6 +153,8 @@ for f in sorted((src / "ItemInfo").glob("*.json")):
             row["p"] = p
             row["l"] = [i["itemLevelRange"]["minLevel"], i["itemLevelRange"]["maxLevel"]]
     if row.get("s"):
+        if text(i["description"]) >= 0: row["t"] = text(i["description"])
+        if i["blockSetup"]["isSet"]: row["b"] = round(i["blockSetup"]["quality"], 4)
         v = values(i["uiValues"])
         if v: row["v"] = v
     items[i["itemId"]["value"]] = row
@@ -147,6 +172,12 @@ UI = {
     "equipped": menu["equipped"], "enhancements": tags["inventory"]["enhancementsHeader"], "actionBar": tags["inventory"]["actionBar"],
     "emptySlot": menu["slotContentNone"], "physicalArmor": 3023410308, "magicalArmor": 1244032328, "damage": 176006952, "level": 845292075,
     "perkNeedsSkill": next(k for k, v in english.items() if v.strip() == "You need to unlock the skill to profit from this perk."),
+    "block": tags["rpgTerms"]["attributes"]["blockAttribute"]["displayInfo"]["label"], "power": tags["rpgTerms"]["bowDamageBase"],
+    "backpackExtension": menu["attributeTileBackpackExtender"], "rangedPower": menu["attributeTileRangedEquipmentDamage"], "longRange": slots["longRangeWeapon"],
+    "upgradeAt": tags["inventory"]["upgradeWorkshopHint"],
+    "currentLevel": tags["menuStrings"]["skilltree"]["currentSkillLevel"], "ofBaseDamage": tags["inventory"]["damagePerkDescription"],
+    "currentActionBar": tags["inventory"]["actionBarCurrent"], "warrior": tags["rpgTerms"]["classAlignmentWarrior"],
+    "ranger": tags["rpgTerms"]["classAlignmentRanger"], "mage": tags["rpgTerms"]["classAlignmentMage"], "equippable": 4097264558,
     "cut": 689173187, "pierce": 707223511, "blunt": 2340694788, "fire": 2573850299, "ice": 932831472, "lightning": 2126050682,
     "fog": 3077512877, "poison": 4210637611, "healing": 1548161553,
 }
@@ -155,25 +186,30 @@ UI = {k: text_id(v) if isinstance(v, str) else v for k, v in UI.items()}
 compact = dict(ensure_ascii=False, separators=(",", ":"))
 (out / "data.json").write_text(json.dumps({"items": items, "perks": perks}, **compact) + "\n", "utf8")
 
-# The DOM expects straight alpha. Pictures keep their shape in a square.
-def picture(path, size):
-    a = np.array(Image.open(path).convert("RGBA")).astype(np.float32)
-    alpha = a[..., 3:4]
-    a[..., :3] = np.where(alpha > 0, np.minimum(255, a[..., :3] * 255 / np.maximum(alpha, 1)), 0)
-    im = Image.fromarray(a.round().astype(np.uint8))
-    im.thumbnail((size, size), Image.LANCZOS)
-    return im
-
-(out / "icon").mkdir(exist_ok=True)
-for name, number in pictures.items():
-    picture(src / f"icons/{name}.png", 128).save(out / f"icon/{number}.webp", "WEBP", quality=86, method=6)
+jobs = []
+def job(path, name, size, **options):
+    jobs.append((src / path, out / name, size, options))
+for folder in ("icon", "perk"):
+    (out / folder).mkdir(exist_ok=True)
+    for old in (out / folder).glob("*.webp"): old.unlink()
+for name in pictures: job(f"icons/{name}.png", f"icon/{name[:10]}.webp", 160, quality=80)
+assert len({name[:10] for name in pictures}) == len(pictures)
+for texture, number in perk_pictures.items(): job(f"art/{texture}.png", f"perk/{number}.webp", 64, lossless=True)
+# The tiles, frames and lines the screens are drawn with.
+for texture, name, size in [
+    ("itemslot_backpack", "tile", 192), ("itemslot_backpack_outline", "tile-edge", 192), ("itemslot_backpack_subtle", "tile-empty", 128),
+    ("basic_widget_background", "card", 512), ("fancy_box_background_pattern", "pattern", 512),
+    ("fancy_box_frame", "frame", 512), ("separator_line_horizontal", "line", 960),
+    ("fancy_button_standalone_base", "button", 272), ("fancy_button_standalone_ornament", "button-lines", 272),
+]: job(f"art/{texture}.png", f"ui-{name}.webp", size, lossless=True)
 GLYPHS = {"head": "equipmentslot_head", "chest": "equipmentslot_upperbody", "arms": "equipmentslot_arms", "legs": "equipmentslot_legs",
           "feet": "equipmentslot_feet", "ring": "equipmentslot_ring", "shield": "equipmentslot_shield", "hook": "equipmentslot_hookshot",
           "glider": "equipmentslot_glider", "backpack": "equipmentslot_backpack", "melee": "recipe_category_weapon", "ranged": "equipmentslot_ranged",
           "mid": "recipe_category_magical", "spell": "recipe_category_magical", "arrow": "recipe_category_ammo", "consumable": "recipe_category_supplies",
           "other": "recipe_category_resources"}
 for name, texture in GLYPHS.items():
-    picture(src / f"art/{texture}.png", 96).save(out / f"glyph-{name}.webp", "WEBP", lossless=True, method=6)
+    job(f"art/{texture}.png", f"glyph-{name}.webp", 96, lossless=True)
+with ThreadPoolExecutor(8) as pool: list(pool.map(convert, jobs))
 
 strip = lambda s: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", s)).strip()
 for locale, name in LOCALES.items():

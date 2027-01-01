@@ -1,10 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "rewrites": [{ "source": "/((?!api/|assets/|game/|sounds/|items/).*)", "destination": "/index.html" }],
+  "rewrites": [{ "source": "/((?!api/|assets/|game/|sounds/|items/|figure/).*)", "destination": "/index.html" }],
   "headers": [
     {
-      "source": "/(game|sounds|items)/(.*)",
+      "source": "/(game|sounds|items|figure)/(.*)",
       "headers": [{ "key": "cache-control", "value": "public, max-age=604800, stale-while-revalidate=2592000" }]
     },
     {
