@@ -131,11 +131,14 @@
   "layer_chestwood": "Baús de madeira",
   "mapMissingNote": "Baús aleatórios e pontos de pesca ficam de fora: os saves não dizem quais você já tem.",
   "infoHolds": "Sempre aqui",
-  "infoRandom": "Saque aleatório, {{count}} destes",
+  "infoRandom": "Saque aleatório: {{count}} destes {{total}}",
   "infoMore": "Mais {{count}}. Clique no marcador para ver tudo.",
   "infoNeeds": "Trancado: requer {{item}}",
   "infoCarried": "Um inimigo daqui carrega isto.",
   "infoFish": "Peixes daqui, os mais comuns primeiro",
   "infoNear": "Por perto",
-  "mapIsolate": "Clique com o botão direito em um tipo para ver só ele. De novo para trazer os outros de volta."
+  "mapIsolate": "Clique com o botão direito em um tipo para ver só ele. De novo para trazer os outros de volta.",
+  "infoMaybe": "Às vezes aqui",
+  "infoExtra": "{{chance}} de chance de mais: {{count}} destes {{total}}",
+  "infoRarer": "Menos comuns aqui ({{count}})"
 }

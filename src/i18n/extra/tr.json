@@ -131,11 +131,14 @@
   "layer_chestwood": "Ahşap sandıklar",
   "mapMissingNote": "Rastgele sandıklar ve balık tutma yerleri gösterilmiyor: kayıtlar hangilerini aldığını söylemez.",
   "infoHolds": "Her zaman burada",
-  "infoRandom": "Rastgele ganimet, bunlardan {{count}} tane",
+  "infoRandom": "Rastgele ganimet: bu {{total}} eşyadan {{count}} tane",
   "infoMore": "{{count}} tane daha. Hepsini görmek için işarete tıkla.",
   "infoNeeds": "Kilitli: {{item}} gerekir",
   "infoCarried": "Buradaki bir düşman taşıyor.",
   "infoFish": "Buradaki balıklar, en yaygını önce",
   "infoNear": "Yakında",
-  "mapIsolate": "Yalnızca onu görmek için bir türe sağ tıkla. Diğerlerini geri getirmek için tekrar sağ tıkla."
+  "mapIsolate": "Yalnızca onu görmek için bir türe sağ tıkla. Diğerlerini geri getirmek için tekrar sağ tıkla.",
+  "infoMaybe": "Bazen burada",
+  "infoExtra": "{{chance}} ihtimalle fazlası: bu {{total}} eşyadan {{count}} tane",
+  "infoRarer": "Burada daha nadir ({{count}})"
 }

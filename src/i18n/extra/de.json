@@ -131,11 +131,14 @@
   "layer_chestwood": "Holztruhen",
   "mapMissingNote": "Zufallstruhen und Angelstellen fehlen hier: Spielstände verraten nicht, welche du schon hast.",
   "infoHolds": "Immer hier",
-  "infoRandom": "Zufällige Beute, {{count}} davon",
+  "infoRandom": "Zufällige Beute: {{count}} von diesen {{total}}",
   "infoMore": "{{count}} weitere. Klicke auf die Markierung, um alles zu sehen.",
   "infoNeeds": "Verschlossen: braucht {{item}}",
   "infoCarried": "Ein Gegner hier trägt es bei sich.",
   "infoFish": "Fische hier, häufigste zuerst",
   "infoNear": "In der Nähe",
-  "mapIsolate": "Rechtsklick auf eine Art zeigt nur diese. Noch einmal, und die anderen sind wieder da."
+  "mapIsolate": "Rechtsklick auf eine Art zeigt nur diese. Noch einmal, und die anderen sind wieder da.",
+  "infoMaybe": "Manchmal hier",
+  "infoExtra": "{{chance}} Chance auf mehr: {{count}} von diesen {{total}}",
+  "infoRarer": "Hier seltener ({{count}})"
 }

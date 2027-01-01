@@ -131,11 +131,14 @@
   "layer_chestwood": "Wooden chests",
   "mapMissingNote": "Random chests and fishing spots are left out: saves do not say which ones you have.",
   "infoHolds": "Always here",
-  "infoRandom": "Random loot, {{count}} of these",
+  "infoRandom": "Random loot: {{count}} of these {{total}}",
   "infoMore": "{{count}} more. Click the marker for everything.",
   "infoNeeds": "Locked: takes {{item}}",
   "infoCarried": "An enemy here carries it.",
   "infoFish": "Fish here, most common first",
   "infoNear": "Close by",
-  "mapIsolate": "Right-click a kind to see only that. Again brings the others back."
+  "mapIsolate": "Right-click a kind to see only that. Again brings the others back.",
+  "infoMaybe": "Sometimes here",
+  "infoExtra": "{{chance}} chance of more: {{count}} of these {{total}}",
+  "infoRarer": "Less common here ({{count}})"
 }

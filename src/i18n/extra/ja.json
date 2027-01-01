@@ -131,11 +131,14 @@
   "layer_chestwood": "木製の箱",
   "mapMissingNote": "ランダムな宝箱と釣り場は除外しています。どれを入手済みかはセーブデータに記録されません。",
   "infoHolds": "必ずここにあるもの",
-  "infoRandom": "ランダムな戦利品（この中から{{count}}個）",
+  "infoRandom": "ランダムな戦利品：{{total}}種の中から{{count}}個",
   "infoMore": "ほか{{count}}個。マーカーをクリックするとすべて表示されます。",
   "infoNeeds": "施錠中：{{item}}が必要",
   "infoCarried": "ここにいる敵が持っています。",
   "infoFish": "ここで釣れる魚（よく釣れる順）",
   "infoNear": "この近く",
-  "mapIsolate": "種類を右クリックするとそれだけを表示します。もう一度で元に戻ります。"
+  "mapIsolate": "種類を右クリックするとそれだけを表示します。もう一度で元に戻ります。",
+  "infoMaybe": "ときどきここにあるもの",
+  "infoExtra": "{{chance}}の確率で追加：{{total}}種の中から{{count}}個",
+  "infoRarer": "ここでは出にくいもの（{{count}}）"
 }

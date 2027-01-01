@@ -30,6 +30,8 @@ export type Scene = {
   /** Layers that are shown, and whether finished places are left out. */
   shown: ReadonlySet<LayerId>;
   onlyMissing: boolean;
+  /** Layers that are shown in full all the same. */
+  forced: ReadonlySet<LayerId>;
   status: Statuses | null;
   selected: Spot | null;
   waypoint: { x: number; v: number } | null;
@@ -282,10 +284,10 @@ export class MapStage {
   // ---- drawing
 
   private *visible(): Iterable<Spot> {
-    const { spots, shown, onlyMissing, status, selected } = this.scene;
+    const { spots, shown, onlyMissing, forced, status, selected } = this.scene;
     for (const spot of spots) {
       if (spot === selected) continue;
-      if (!shown.has(spot.layer.id) || (onlyMissing && status && !isLeft(spot, status, shown.size === 1))) continue;
+      if (!shown.has(spot.layer.id) || (onlyMissing && status && !forced.has(spot.layer.id) && !isLeft(spot, status))) continue;
       yield spot;
     }
     if (selected) yield selected;

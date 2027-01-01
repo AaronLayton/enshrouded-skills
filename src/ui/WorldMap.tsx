@@ -21,14 +21,15 @@ const COVERS: Record<Cover, number> = { shown: 0, shaded: 0.5, hidden: 1 };
 const MAIN: readonly LayerId[] = ["altar", "spire", "shrine", "sanctum", "night", "obelisk", "forge", "balefire", "travel", "root", "halls", "vault", "dungeon", "lair", "tomb", "area", "boss", "npc"];
 const SETTINGS_KEY = "enshrouded-map";
 const SETTINGS_VERSION = 2;
-type Settings = { hidden: LayerId[]; cover: Cover; onlyMissing: boolean; panel: boolean };
+type Settings = { hidden: LayerId[]; forced: LayerId[]; cover: Cover; onlyMissing: boolean; panel: boolean };
 const readSettings = (): Settings => {
   // What a save has not uncovered is hidden, like in the game, until someone lifts it.
-  const first: Settings = { hidden: [], cover: "hidden", onlyMissing: false, panel: true };
+  const first: Settings = { hidden: [], forced: [], cover: "hidden", onlyMissing: false, panel: true };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings> & { version?: number };
     return {
       hidden: Array.isArray(saved.hidden) ? saved.hidden : first.hidden,
+      forced: Array.isArray(saved.forced) ? saved.forced : first.forced,
       // Before version 2 this was kept without anybody having chosen it.
       cover: saved.version === SETTINGS_VERSION && saved.cover && saved.cover in COVERS ? saved.cover : first.cover,
       onlyMissing: saved.onlyMissing === true,
@@ -86,7 +87,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const details = useDetails(locale, !!world, () => toast(t("mapError")));
   const progress = useProgress();
   const flame = useStore((s) => s.flameLevel);
-  const [{ hidden, cover, onlyMissing, panel }, setSettings] = useState(readSettings);
+  const [{ hidden, forced, cover, onlyMissing, panel }, setSettings] = useState(readSettings);
   const [view, setView] = useState<View>(HOME);
   const [selected, setSelected] = useState<Spot | null>(null);
   const [hovered, setHovered] = useState<Spot | null>(null);
@@ -130,12 +131,18 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const total = useMemo(() => [...(tallies?.values() ?? [])].reduce<Tally>((sum, one) => ({ have: sum.have + one.have, of: sum.of + one.of }), { have: 0, of: 0 }), [tallies]);
 
   const shownSet = useMemo(() => new Set((world?.layers ?? []).map((layer) => layer.id).filter((id) => !hidden.includes(id))), [world, hidden]);
+  // Kinds with nothing left to get, or that no save tells about, drop out with the rest until one is asked for.
+  const spent = useMemo(
+    () => new Set(onlyMissing && status ? [...byLayer].flatMap(([id, spots]) => (!forced.includes(id) && !spots.some((one) => isLeft(one, status)) ? [id] : [])) : []),
+    [onlyMissing, status, byLayer, forced],
+  );
+  const isOn = (id: LayerId) => shownSet.has(id) && !spent.has(id);
   const show = (ids: readonly LayerId[]) => change({ hidden: world!.layers.map((layer) => layer.id).filter((id) => !ids.includes(id)) });
-  const beforeAlone = useRef<LayerId[] | null>(null);
+  const beforeAlone = useRef<Pick<Settings, "hidden" | "forced"> | null>(null);
   const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
   const scene: Scene = useMemo(
-    () => ({ spots: world ? [...world.spots, ...altars].sort((a, b) => depth(a) - depth(b)) : [], regions: world ? [...world.regions, ...(world.halls ? [{ id: 0, ...world.halls }] : [])] : [], shown: shownSet, onlyMissing: onlyMissing && !!status, status, selected, waypoint, fog, cover: COVERS[cover], flame, yields: crop?.cells ?? null, inset }),
-    [world, altars, shownSet, onlyMissing, status, selected, waypoint, fog, cover, flame, crop, inset],
+    () => ({ spots: world ? [...world.spots, ...altars].sort((a, b) => depth(a) - depth(b)) : [], regions: world ? [...world.regions, ...(world.halls ? [{ id: 0, ...world.halls }] : [])] : [], shown: shownSet, onlyMissing: onlyMissing && !!status, forced: new Set(forced), status, selected, waypoint, fog, cover: COVERS[cover], flame, yields: crop?.cells ?? null, inset }),
+    [world, altars, shownSet, onlyMissing, forced, status, selected, waypoint, fog, cover, flame, crop, inset],
   );
 
   // The card of the place in question stays beside it while the map moves.
@@ -311,16 +318,19 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
 
   const toggle = (layer: Layer) => {
     void play("click");
-    change({ hidden: shownSet.has(layer.id) ? [...hidden, layer.id] : hidden.filter((id) => id !== layer.id) });
+    const { id } = layer;
+    if (isOn(id)) change({ hidden: [...hidden, id], forced: forced.filter((one) => one !== id) });
+    else change({ hidden: hidden.filter((one) => one !== id), forced: spent.has(id) ? [...forced, id] : forced });
     if (selected?.layer.id === layer.id) setSelected(null);
   };
   // Shows one kind by itself, and a second time everything that was there before.
   const isolate = (layer: Layer) => {
     void play("select");
-    if (shownSet.size === 1 && shownSet.has(layer.id)) change({ hidden: beforeAlone.current ?? [] });
+    if (shownSet.size === 1 && isOn(layer.id)) change(beforeAlone.current ?? { hidden: [], forced: [] });
     else {
-      if (shownSet.size > 1) beforeAlone.current = hidden;
+      if (shownSet.size > 1) beforeAlone.current = { hidden, forced };
       show([layer.id]);
+      if (spent.has(layer.id)) change({ forced: [...forced, layer.id] });
       if (selected && selected.layer.id !== layer.id) setSelected(null);
     }
   };
@@ -330,10 +340,9 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     const spots = (byLayer.get(layer.id) ?? []).filter((one) => !region || one.region === region);
     if (!spots.length) return null;
     const sum = region ? (status ? tally(spots, status) : null) : tallies?.get(layer.id);
-    const left = !onlyMissing || !status || spots.some((one) => isLeft(one, status, shownSet.size === 1 && shownSet.has(layer.id)));
     return (
-      <li key={layer.id} data-off={!shownSet.has(layer.id) || !left || undefined} onContextMenu={(e) => { e.preventDefault(); isolate(layer); }}>
-        <button type="button" className="layer" aria-pressed={shownSet.has(layer.id)} onClick={() => toggle(layer)}>
+      <li key={layer.id} data-off={!isOn(layer.id) || undefined} onContextMenu={(e) => { e.preventDefault(); isolate(layer); }}>
+        <button type="button" className="layer" aria-pressed={isOn(layer.id)} onClick={() => toggle(layer)}>
           <Mark layer={layer} />
           <span>{layerName(layer)}</span>
         </button>
@@ -411,7 +420,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
               <p>{t("mapFound", { have: total.have.toLocaleString(locale), of: total.of.toLocaleString(locale) })}</p>
               {!progress.world && <p className="quiet">{t("mapAddWorld")}</p>}
               {!progress.character && <p className="quiet">{t("mapAddCharacter")}</p>}
-              <label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => change({ onlyMissing: e.target.checked })} /> {t("mapOnlyMissing")}</label>
+              <label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => change({ onlyMissing: e.target.checked, forced: [] })} /> {t("mapOnlyMissing")}</label>
               {onlyMissing && <p className="quiet">{t("mapMissingNote")}</p>}
               {fog && (
                 <fieldset className="chips"><legend>{t("mapCover")}</legend>
@@ -479,7 +488,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       )}
       <p ref={readout} className="map-readout" aria-hidden />
       {spot && world && (
-        <div ref={tip} className="map-tip" data-pinned={selected ? "" : undefined} data-wide={opened !== null || spot.items.length > 0 || !!detail?.loot || !!detail?.pages.length || !!detail?.fish.length || undefined} role={selected ? "dialog" : "tooltip"} aria-label={spotName(spot)}>
+        <div ref={tip} className="map-tip" data-pinned={selected ? "" : undefined} data-wide={opened !== null || spot.items.length > 0 || !!detail?.loot.length || !!detail?.own.length || !!detail?.pages.length || !!detail?.fish.length || undefined} role={selected ? "dialog" : "tooltip"} aria-label={spotName(spot)}>
           <header><Mark layer={spot.layer} /><div><h2>{spotName(spot)}</h2><p>{[spotName(spot) !== layerName(spot.layer) && layerName(spot.layer), detail?.level && `${world.say("level")} ${detail.level}`, world.placeOf(spot)].filter(Boolean).join(" · ")}</p></div>{selected && <button type="button" className="tip-close" aria-label={t("close")} onClick={() => { void play("back"); setSelected(null); setHovered(null); }}>×</button>}</header>
           {status && <p className="spot-status" data-status={status(spot)}>{t(STATUS[status(spot)])}</p>}
           {(() => {
@@ -532,7 +541,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
                 <LayerList key={`${view.layer.id} ${view.region}`} title={head} t={t} world={world} name={layerName(view.layer)} region={view.region}
                   spots={inOrder((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status, world)}
                   sum={status ? tally((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status) : null}
-                  hides={onlyMissing && status ? (one) => !isLeft(one, status, shownSet.size === 1) : null} row={spotRow} />
+                  hides={onlyMissing && status && !forced.includes(view.layer.id) ? (one) => !isLeft(one, status) : null} row={spotRow} />
               )}
             </div>
           </div>

@@ -131,11 +131,14 @@
   "layer_chestwood": "木製箱子",
   "mapMissingNote": "不顯示隨機寶箱和釣魚點：存檔不會記錄你已經拿過哪些。",
   "infoHolds": "必定在此",
-  "infoRandom": "隨機戰利品，以下之中的 {{count}} 件",
+  "infoRandom": "隨機戰利品：以下 {{total}} 種中的 {{count}} 件",
   "infoMore": "還有 {{count}} 件。點擊標記可查看全部。",
   "infoNeeds": "已上鎖：需要{{item}}",
   "infoCarried": "由此處的一名敵人攜帶。",
   "infoFish": "此處的魚，最常見的在前",
   "infoNear": "附近",
-  "mapIsolate": "右鍵點擊某一類可只顯示該類，再次右鍵點擊可恢復其他類。"
+  "mapIsolate": "右鍵點擊某一類可只顯示該類，再次右鍵點擊可恢復其他類。",
+  "infoMaybe": "有時在此",
+  "infoExtra": "{{chance}} 機率額外獲得：以下 {{total}} 種中的 {{count}} 件",
+  "infoRarer": "此處較少見（{{count}}）"
 }

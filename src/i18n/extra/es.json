@@ -131,11 +131,14 @@
   "layer_chestwood": "Cofres de madera",
   "mapMissingNote": "Los cofres aleatorios y los lugares de pesca no aparecen: las partidas no indican cuáles tienes.",
   "infoHolds": "Siempre aquí",
-  "infoRandom": "Botín aleatorio, {{count}} de estos",
+  "infoRandom": "Botín aleatorio: {{count}} de estos {{total}}",
   "infoMore": "{{count}} más. Haz clic en el marcador para verlo todo.",
   "infoNeeds": "Cerrado: requiere {{item}}",
   "infoCarried": "Lo lleva un enemigo de este lugar.",
   "infoFish": "Peces de aquí, primero los más comunes",
   "infoNear": "Cerca de aquí",
-  "mapIsolate": "Haz clic derecho en un tipo para ver solo ese. Otra vez, y vuelven los demás."
+  "mapIsolate": "Haz clic derecho en un tipo para ver solo ese. Otra vez, y vuelven los demás.",
+  "infoMaybe": "A veces aquí",
+  "infoExtra": "{{chance}} de probabilidad de más: {{count}} de estos {{total}}",
+  "infoRarer": "Menos comunes aquí ({{count}})"
 }

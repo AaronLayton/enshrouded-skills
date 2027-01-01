@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { readMapLink } from "../ui/WorldMap";
-import { Details, GRID, Land, WORLD, World, YIELD_GRID, closeBy, readYield, type Spot } from "./data";
+import { Details, GRID, Land, WORLD, World, YIELD_GRID, closeBy, readYield, type Detail, type Spot } from "./data";
 import { explored, inOrder, isLeft, judge, readKnowledge, readProgress, tally } from "./progress";
 
 const folder = join(__dirname, "../../public/map");
@@ -95,17 +95,29 @@ describe("what a place's card says", () => {
     for (const spot of world.at("lore")) expect(details.of(spot).pages.length, spot.name).toBeGreaterThan(0);
   });
   it("lists loot that exists, with chances that add up", () => {
-    const loots = facts.tables.map((_: unknown, table: number) => new Details({ ...facts, spots: { 0: { table } } }, []).of(world.spots[0]).loot!);
-    expect(loots.length).toBeGreaterThan(50);
-    for (const { draws, goods, gear, rarities } of loots) {
-      expect(draws[0]).toBeGreaterThan(0);
-      expect(draws[1]).toBeGreaterThanOrEqual(draws[0]);
-      for (const id of [...gear, ...goods.map((g: { item: number }) => g.item)]) expect(items[id], String(id)).toBeTruthy();
-      // Gear comes with the chance of each rarity, all else with its own.
-      expect(gear.length > 0).not.toBe(goods.length > 0);
-      if (goods.length) expect(goods.reduce((sum: number, g: { chance: number }) => sum + g.chance, 0)).toBeCloseTo(100, 0);
-      if (rarities.length) expect(rarities.reduce((a: number, b: number) => a + b, 0)).toBeCloseTo(100, 0);
+    const tables = facts.tables.map((_: unknown, table: number) => new Details({ ...facts, spots: { 0: { table } } }, []).of(world.spots[0]));
+    expect(tables.length).toBeGreaterThan(50);
+    for (const { own, loot } of tables as Detail[]) {
+      expect(own.length + loot.length).toBeGreaterThan(0);
+      for (const { item, chance, min, max } of own) expect(items[item] && chance > 0 && chance <= 100 && min > 0 && max >= min, String(item)).toBe(true);
+      for (const { draws, chance, goods, gear, rarer, rarities } of loot) {
+        expect(draws[0] > 0 && draws[1] >= draws[0] && chance > 0 && chance <= 100).toBe(true);
+        for (const id of [...gear, ...rarer, ...goods.map((g) => g.item)]) expect(items[id], String(id)).toBeTruthy();
+        // Gear comes with the chance of each rarity, all else with its own.
+        expect(gear.length > 0).not.toBe(goods.length > 0);
+        if (goods.length) expect(goods.reduce((sum, g) => sum + g.chance, 0)).toBeCloseTo(100, 0);
+        if (rarities.length) expect(rarities.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 0);
+      }
     }
+  });
+  it("knows what chests keep besides what is drawn", () => {
+    const names = JSON.parse(readFileSync(join(folder, "../items/en.json"), "utf8")).text;
+    const own = (layer: string, x: number, z: number) => details.of(at(layer, x, z)).own.map(({ item, chance, min, max }) => [names[items[item].n], chance, min, max]);
+    expect(own("chestgold", 7632, 8578)).toEqual([["Gold Coins", 100, 5, 7]]);
+    const wood = world.at("chestwood").map(details.of);
+    // A third of the wooden ones have a piece of gear too; shells have their pearl.
+    expect(wood.filter((d) => d.loot.some((l) => l.chance === 33.3 && l.gear.length)).length).toBeGreaterThan(1000);
+    expect(wood.filter((d) => d.own.some(({ item }) => names[items[item].n] === "Pearl")).length).toBe(99);
   });
   it("knows how strong the bosses are", () => {
     const level = (name: string) => details.of(world.at("boss").find((s) => s.name.startsWith(name))!).level;
@@ -128,7 +140,7 @@ describe("what a place's card says", () => {
     expect(near.every(({ far, spot }) => far <= 120 && spot.layer.group !== "loot")).toBe(true);
   });
   it("has nothing to add for an altar somebody built", () => {
-    expect(details.of({ ...world.spots[0], id: world.spots.length + 3 })).toMatchObject({ pages: [], fish: [], carried: false, loot: undefined });
+    expect(details.of({ ...world.spots[0], id: world.spots.length + 3 })).toMatchObject({ pages: [], fish: [], carried: false, loot: [], own: [] });
   });
 });
 
@@ -182,8 +194,6 @@ describe("progress from saves", () => {
     expect(tally(list, status)).toEqual({ have: 2, of: 5 });
     const places = list.map((one, i) => ({ ...one, layer: { id: i === 3 ? "chestwood" : "lore" } }) as unknown as Spot);
     expect(places.map((one) => isLeft(one, status))).toEqual([false, true, true, false, false, true]);
-    // Looked at by itself, a kind hides only what is done.
-    expect(places.map((one) => isLeft(one, status, true))).toEqual([false, true, true, true, false, true]);
     expect(isLeft({ ...places[3], layer: { id: "altar" } } as Spot, status)).toBe(true);
     expect(inOrder(list, status, world).map(status)).toEqual(["missing", "found", "found", "open", "done", "done"]);
   });

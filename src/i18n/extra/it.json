@@ -131,11 +131,14 @@
   "layer_chestwood": "Casse di legno",
   "mapMissingNote": "I forzieri casuali e i punti di pesca sono esclusi: i salvataggi non dicono quali hai già.",
   "infoHolds": "Sempre qui",
-  "infoRandom": "Bottino casuale, {{count}} di questi",
+  "infoRandom": "Bottino casuale: {{count}} di questi {{total}}",
   "infoMore": "Altri {{count}}. Fai clic sul segnalino per vedere tutto.",
   "infoNeeds": "Chiuso: serve {{item}}",
   "infoCarried": "Lo porta un nemico di questo luogo.",
   "infoFish": "Pesci di qui, prima i più comuni",
   "infoNear": "Nelle vicinanze",
-  "mapIsolate": "Clic destro su un tipo per vedere solo quello. Di nuovo per far tornare gli altri."
+  "mapIsolate": "Clic destro su un tipo per vedere solo quello. Di nuovo per far tornare gli altri.",
+  "infoMaybe": "A volte qui",
+  "infoExtra": "{{chance}} di probabilità di altro: {{count}} di questi {{total}}",
+  "infoRarer": "Meno comuni qui ({{count}})"
 }

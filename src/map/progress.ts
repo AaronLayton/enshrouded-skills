@@ -132,13 +132,9 @@ export const judge = (progress: Progress): Statuses | null => {
   };
 };
 
-/**
- * What is left to get. What no save tells about would only be in the way, unless
- * it is the one kind being looked at; the altars stay, to travel by.
- */
-export const isLeft = (spot: Spot, status: Statuses, alone = false): boolean => {
+/** What is left to get. What no save tells about would only be in the way; the altars stay, to travel by. */
+export const isLeft = (spot: Spot, status: Statuses): boolean => {
   const s = status(spot);
-  if (alone) return s !== "done";
   return s === "missing" || s === "found" || spot.layer.id === "altar";
 };
 

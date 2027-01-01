@@ -31,16 +31,14 @@ export const PlaceCard = ({ spot, detail, items, full, opened, near, locale, t, 
       </>
     );
   }
-  const { loot, lock, pages = [], fish = [], about = [], carried } = detail ?? {};
+  const { own = [], loot = [], lock, pages = [], fish = [], about = [], carried } = detail ?? {};
   const times = (least: number, most = least) => (most > 1 ? <small>×{least === most ? least : `${least}–${most}`}</small> : null);
   const row = (id: number, end?: ReactNode) => {
     const inside = <><span><Picture items={items!} id={id} /></span><span data-rarity={items!.rarity({ id })}>{items!.name(id)}</span>{end}</>;
     return <li key={id}>{full ? <button type="button" onClick={() => onItem(id)}>{inside}</button> : <div>{inside}</div>}</li>;
   };
-  const draws = loot && (loot.draws[0] === loot.draws[1] ? String(loot.draws[0]) : `${loot.draws[0]}–${loot.draws[1]}`);
+  const percent = (chance: number) => (chance / 100).toLocaleString(locale, { style: "percent", maximumFractionDigits: chance < 10 ? 1 : 0 });
   const more = (shown: number, all: number) => all > shown && <p className="quiet">{t("infoMore", { count: all - shown })}</p>;
-  const goods = loot?.goods.slice(0, full ? undefined : BRIEF_GOODS) ?? [];
-  const gear = loot?.gear.slice(0, full ? undefined : BRIEF_GEAR) ?? [];
   const grid = (ids: readonly number[]) => (
     <ul className="place-gear">
       {ids.map((id) => <li key={id}>{full ? <button type="button" title={items!.name(id)} aria-label={items!.name(id)} onClick={() => onItem(id)}><Picture items={items!} id={id} /></button> : <Picture items={items!} id={id} />}</li>)}
@@ -48,32 +46,44 @@ export const PlaceCard = ({ spot, detail, items, full, opened, near, locale, t, 
   );
   // Somebody to bring home is an item in the game too, but hardly one to look at as such.
   const person = (spot.layer.id === "npc" || spot.layer.id === "folk") && spot.items.length === 1;
-  const nothing = !spot.items.length && !loot && !pages.length && !fish.length;
+  // One thing gets its own card; the rest, and what comes with it, is a list.
+  const alone = spot.items.length === 1 && !person;
+  const sure = own.filter((one) => one.chance >= 100), maybe = own.filter((one) => one.chance < 100);
+  const fixed = alone || person ? [] : spot.items.slice(0, full ? undefined : 8);
+  const nothing = !spot.items.length && !loot.length && !own.length && !pages.length && !fish.length;
   return (
     <>
       {carried && <p className="quiet">{t("infoCarried")}</p>}
       {items && lock && <p className="place-lock"><span><Picture items={items} id={lock.item} /></span>{t("infoNeeds", { item: `${items.name(lock.item)}${lock.amount > 1 ? ` ×${lock.amount}` : ""}` })}</p>}
       {items && person && <div className="place-person"><p>{items.about(spot.items[0])}</p><Picture items={items} id={spot.items[0]} /></div>}
-      {items && !person && spot.items.length === 1 && <div className="place-item">{info(spot.items[0])}</div>}
-      {items && spot.items.length > 1 && (
+      {items && alone && <div className="place-item">{info(spot.items[0])}</div>}
+      {items && fixed.length + sure.length > 0 && (
         <section>
           <h3>{t("infoHolds")}</h3>
-          <ul className="place-items">{spot.items.slice(0, full ? undefined : 8).map((id) => row(id, times(detail?.amount(id) ?? 1)))}</ul>
+          <ul className="place-items">{fixed.map((id) => row(id, times(detail?.amount(id) ?? 1)))}{sure.map(({ item, min, max }) => row(item, times(min, max)))}</ul>
         </section>
       )}
-      {items && loot && (
+      {items && maybe.length > 0 && (
         <section>
-          <h3>{t("infoRandom", { count: draws! })}</h3>
-          {loot.rarities.length > 0 && <p className="place-rarities">{loot.rarities.map((chance, i) => chance > 0 && <span key={i} data-rarity={i}>{items.say(`rarity${i}` as "rarity0")} {(chance / 100).toLocaleString(locale, { style: "percent" })}</span>)}</p>}
-          {gear.length > 0 && <>{grid(gear)}{more(gear.length, loot.gear.length)}</>}
-          {goods.length > 0 && (
-            <>
-              <ul className="place-items">{goods.map(({ item, chance, min, max }) => row(item, <>{times(min, max)}<b>{(chance / 100).toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })}</b></>))}</ul>
-              {more(goods.length, loot.goods.length)}
-            </>
-          )}
+          <h3>{t("infoMaybe")}</h3>
+          <ul className="place-items">{maybe.map(({ item, chance, min, max }) => row(item, <>{times(min, max)}<b>{percent(chance)}</b></>))}</ul>
         </section>
       )}
+      {items && loot.map(({ draws, chance, rarities, gear, rarer, goods }, i) => {
+        const count = draws[0] === draws[1] ? String(draws[0]) : `${draws[0]}–${draws[1]}`;
+        const total = gear.length + rarer.length + goods.length;
+        const some = goods.slice(0, full ? undefined : BRIEF_GOODS), best = gear.slice(0, full ? undefined : BRIEF_GEAR);
+        return (
+          <section key={i}>
+            <h3>{chance < 100 ? t("infoExtra", { chance: percent(chance), count, total }) : t("infoRandom", { count, total })}</h3>
+            {rarities.length > 0 && <p className="place-rarities">{rarities.map((share, rarity) => share > 0 && <span key={rarity} data-rarity={rarity}>{items.say(`rarity${rarity}` as "rarity0")} {percent(share)}</span>)}</p>}
+            {(full || i === 0) && best.length > 0 && grid(best)}
+            {(full || i === 0) && some.length > 0 && <ul className="place-items">{some.map(({ item, chance: share, min, max }) => row(item, <>{times(min, max)}<b>{percent(share)}</b></>))}</ul>}
+            {full && rarer.length > 0 && <details className="place-rarer"><summary>{t("infoRarer", { count: rarer.length })}</summary>{grid(rarer)}</details>}
+            {!full && i === 0 && more(some.length + best.length, total)}
+          </section>
+        );
+      })}
       {items && fish.length > 0 && (
         <section>
           <h3>{t("infoFish")}</h3>

@@ -41,7 +41,7 @@ The skill tree, character screens and world map from [Enshrouded](https://enshro
 
 Open Character and choose **Load my save**, or drop the file anywhere on the page. With Steam on Windows it is normally `C:\Program Files (x86)\Steam\userdata\<your number>\1203620\remote\character0.ksd` (`character1`, `character2`… for more characters). 
 
-The world's save, `world0.ksd`, is in the same folder. On the map, load both together: the character's knows which land is uncovered and what was found, the world's knows its altars, its Flame level, and which bosses, roots, vaults and special chests are done. A chest with something that lies nowhere else counts as done once you have that item. The game does not record the other chests, the fishing spots or about 60 of the points of interest, so those are shown without a tick, and "Show only what I have not got yet" leaves them out. What is inside your own storage chests is not read.
+The world's save, `world0.ksd`, is in the same folder. On the map, load both together: the character's knows which land is uncovered and what was found, the world's knows its altars, its Flame level, and which bosses, roots, vaults and special chests are done. A chest with something that lies nowhere else counts as done once you have that item. The game does not record the other chests, the fishing spots or about 60 of the points of interest, so those are shown without a tick, and "Show only what I have not got yet" leaves them out until you click them in the list. What is inside your own storage chests is not read.
 
 ## Links
 
@@ -88,7 +88,7 @@ After a game update, `src/core` needs the new data and the four tools a fresh se
 Positions, names, pictures, item numbers and skill rules come from the game's files. These parts are worked out or judged by eye:
 
 - The best-set planner is an estimate. The game does not publish how damage and armour meet, and effects that only sometimes apply count for a fifth.
-- What chests can hold, and the chances, follow from the weights in the game's files. One kind of chest was compared with a published table and matched. For gear only the chance of each rarity is shown.
+- What chests can hold, and the chances, follow from the weights in the game's files. One kind of chest was compared with a published table and matched. How a draw picks between weapons, armour, rings and shields is not known, so gear shows the chance of each rarity and which pieces are less common, but no chance per piece.
 - Telling a chest is done by the item in it was compared with chests the game does record, and agreed for about 19 in 20.
 - How fast the shroud drifts on the map, and how contour lines thin out from afar.
 - The figure's pose and lighting. Both body types share one set of body models.

@@ -22,6 +22,8 @@ Facts this relies on, all checked against a save and real screenshots:
   counts when the chest's place or its kind has it, a branch is worth its best
   label times the sum of its children, and an item's chance is its weight over
   all weights. That gives the numbers other sites list for the same chests.
+  Next to that a chest keeps what its DefaultInventory says, each thing with a
+  chance of its own.
 - An item that lies in one place only is known to a save under its own id.
 """
 import collections, glob, hashlib, io, json, os, pickle, re, struct, sys, uuid
@@ -292,38 +294,64 @@ class Loot:
     def index(self, item):
         return self.ids.setdefault(item, len(self.ids))
 
+    def draw(self, kind, tags, slots, place):
+        """One pool, and how many things are drawn from it."""
+        tags = tags | {t["tagId"]["value"] for t in kind["tags"]}
+        drawn = [(self.weight(i["labelGroups"], tags), i) for i in self.random if str(i["itemId"]["value"]) in self.have]
+        drawn = sorted(((w, i) for w, i in drawn if w > 0), key=lambda d: (-d[0], d[1]["itemId"]["value"]))
+        total = sum(w for w, _ in drawn)
+        pool = {"n": slots}
+        # How often a sword comes up against a pair of boots is not known, so gear is only weighed against its own sort.
+        best = {}
+        for w, i in drawn:
+            best.setdefault(i["shufflebagType"], w)
+        gear = [(w < best[i["shufflebagType"]], i["itemId"]["value"]) for w, i in drawn if i["shufflebagType"] != "None"]
+        goods = [[self.index(i["itemId"]["value"]), round(100 * w / total, 2), i["stackSizeMin"], i["stackSizeMax"]] for w, i in drawn if i["shufflebagType"] == "None"]
+        assert not (gear and goods), "a pool with both gear and goods"
+        if gear:
+            pool["gear"] = [self.index(i) for rarer, i in gear if not rarer]
+            if any(rarer for rarer, _ in gear):
+                pool["rarer"] = [self.index(i) for rarer, i in gear if rarer]
+            # A few places change these chances, in a way nobody has worked out.
+            chances = [r["value"] for r in kind["modifier"]["rarities"]]
+            if sum(chances) and all(r["mode"] == "None" for r in place["modifier"]["rarities"]):
+                pool["r"] = [round(c, 1) for c in chances]
+        if goods:
+            pool["goods"] = goods
+        return pool if gear or goods else None
+
     def table(self, e, guid):
-        """What this container draws from: the place in the list of tables, or none."""
+        """What this container holds: the place in the list of tables, or none."""
         c = self.world.templates.get(guid, {}).get("c", {})
-        label, slots = (c.get("RandomLoot") or {}).get("defaultLabels"), c.get("RandomLootSlotCount")
+        label, slots, own = (c.get("RandomLoot") or {}).get("defaultLabels"), c.get("RandomLootSlotCount"), c.get("DefaultInventory") or {}
         setting = self.setting_of.get(self.node(e))
-        if not label or setting is None:
-            return None
-        key = (label, setting, json.dumps(slots))
+        key = (label, setting, json.dumps(slots), own.get("defaultInventory"))
         if key not in self.cache:
-            kind, place = self.labels[text_id(label)], self.settings[setting]
-            tags = {t["tagId"]["value"] for s in (kind, place) for t in s["tags"]}
-            drawn = [(self.weight(i["labelGroups"], tags), i) for i in self.random if str(i["itemId"]["value"]) in self.have]
-            drawn = sorted(((w, i) for w, i in drawn if w > 0), key=lambda d: (-d[0], d[1]["itemId"]["value"]))
-            total = sum(w for w, _ in drawn)
-            table = {"n": [slots["slotsMin"], slots["slotsMax"]] if slots else [1, 1]}
-            gear = [i["itemId"]["value"] for _, i in drawn if i["shufflebagType"] != "None"]
-            goods = [[self.index(i["itemId"]["value"]), round(100 * w / total, 2), i["stackSizeMin"], i["stackSizeMax"]] for w, i in drawn if i["shufflebagType"] == "None"]
-            assert not (gear and goods), "a chest with both gear and goods"
-            if gear:
-                table["gear"] = [self.index(i) for i in gear]
-                # A few places change these chances, in a way nobody has worked out.
-                chances = [r["value"] for r in kind["modifier"]["rarities"]]
-                if sum(chances) and all(r["mode"] == "None" for r in place["modifier"]["rarities"]):
-                    table["r"] = [round(c, 1) for c in chances]
-            if goods:
-                table["goods"] = goods
-            if gear or goods:
-                if table not in self.tables:
-                    self.tables.append(table)
-                self.cache[key] = self.tables.index(table)
-            else:
-                self.cache[key] = None
+            place = self.settings[setting] if setting is not None else None
+            tags = {t["tagId"]["value"] for t in place["tags"]} if place else set()
+            pools, kept = [], []
+            if label and place:
+                pools.append(self.draw(self.labels[text_id(label)], tags, [slots["slotsMin"], slots["slotsMax"]] if slots else [1, 1], place))
+            # Most chests have things of their own next to what is drawn, such as coins.
+            box = self.world.stock.get(own.get("defaultInventory")) if own.get("keepOnRandomLoot") or not pools else None
+            groups = [box["rootGroup"]] if box else []
+            while groups:
+                g = groups.pop(0)
+                assert not g["isSelector"], "a chest that picks between its own things"
+                if not self.weight({"labels": g["lootLabels"]["labels"], "childGroups": []}, tags):
+                    continue
+                groups += g["groups"]
+                for s in g["stacks"]:
+                    chance = round(100 * s["spawnProbability"], 1)
+                    if s["lootLabelsId"]["value"] in self.labels and place:
+                        pool = self.draw(self.labels[s["lootLabelsId"]["value"]], tags, [1, 1], place)
+                        pools.append(pool and pool | {"chance": chance})
+                    elif str(s["item"]["value"]) in self.have and chance:
+                        kept.append([self.index(s["item"]["value"]), chance, s["countMin"], s["countMax"]])
+            table = {k: v for k, v in (("own", kept), ("pools", [p for p in pools if p])) if v}
+            if table and table not in self.tables:
+                self.tables.append(table)
+            self.cache[key] = self.tables.index(table) if table else None
         return self.cache[key]
 
     def lock(self, e):

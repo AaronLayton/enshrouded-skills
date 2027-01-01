@@ -131,11 +131,14 @@
   "layer_chestwood": "Coffres en bois",
   "mapMissingNote": "Les coffres aléatoires et les lieux de pêche sont masqués : les sauvegardes n'indiquent pas ceux que vous avez.",
   "infoHolds": "Toujours ici",
-  "infoRandom": "Butin aléatoire, {{count}} parmi ceux-ci",
+  "infoRandom": "Butin aléatoire : {{count}} parmi ces {{total}}",
   "infoMore": "{{count}} de plus. Cliquez sur le marqueur pour tout voir.",
   "infoNeeds": "Verrouillé : nécessite {{item}}",
   "infoCarried": "Un ennemi le porte ici.",
   "infoFish": "Poissons d'ici, les plus courants d'abord",
   "infoNear": "À proximité",
-  "mapIsolate": "Clic droit sur une catégorie pour ne voir qu'elle. Encore une fois pour retrouver les autres."
+  "mapIsolate": "Clic droit sur une catégorie pour ne voir qu'elle. Encore une fois pour retrouver les autres.",
+  "infoMaybe": "Parfois ici",
+  "infoExtra": "{{chance}} de chances d'en avoir plus : {{count}} parmi ces {{total}}",
+  "infoRarer": "Moins courants ici ({{count}})"
 }

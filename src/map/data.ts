@@ -185,18 +185,25 @@ export const useWorld = (locale: string, onError: () => void): World | null => {
 
 // ---- what a place's card says
 
-type Table = { n: [min: number, max: number]; r?: number[]; gear?: number[]; goods?: [item: number, chance: number, min: number, max: number][] };
+type Stack = [item: number, chance: number, min: number, max: number];
+type Pool = { n: [min: number, max: number]; chance?: number; r?: number[]; gear?: number[]; rarer?: number[]; goods?: Stack[] };
+type Table = { own?: Stack[]; pools?: Pool[] };
 type Facts = { level?: number; table?: number; lock?: [item: number, amount: number]; amounts?: Record<string, number>; read?: [book: number, title: number, text: number][]; fish?: number[]; carried?: 1 };
 type DetailsData = { about: Partial<Record<LayerId, number[]>>; spots: Record<string, Facts>; items: number[]; tables: Table[] };
 
 export type Page = { book: string; title: string; text: string };
+/** How likely in percent, and how many of it. */
+export type Chance = { item: number; chance: number; min: number; max: number };
 export type Loot = {
-  /** How many things it draws. */
+  /** How many things are drawn, and how likely that is to happen at all. */
   draws: [min: number, max: number];
+  chance: number;
   /** The chance of each rarity in percent, the plainest first. */
   rarities: number[];
+  /** What comes up most among its own sort, and what does less. */
   gear: number[];
-  goods: { item: number; chance: number; min: number; max: number }[];
+  rarer: number[];
+  goods: Chance[];
 };
 export type Detail = {
   level?: number;
@@ -204,7 +211,9 @@ export type Detail = {
   carried: boolean;
   /** What opens it, and how many of those. */
   lock?: { item: number; amount: number };
-  loot?: Loot;
+  /** What is in there besides what is drawn, each by its own chance. */
+  own: Chance[];
+  loot: Loot[];
   amount: (item: number) => number;
   fish: number[];
   pages: Page[];
@@ -216,14 +225,17 @@ export class Details {
   of = ({ id, layer }: Spot): Detail => {
     const { level, table, lock, amounts, read = [], fish = [], carried } = this.data.spots[id] ?? {};
     const { items, tables, about } = this.data;
-    const loot = table === undefined ? undefined : tables[table];
+    const { own = [], pools = [] } = tables[table ?? -1] ?? {};
+    const stack = ([i, chance, min, max]: Stack): Chance => ({ item: items[i], chance, min, max });
+    const ids = (list: number[] = []) => list.map((i) => items[i]);
     return {
       level,
       carried: !!carried,
       lock: lock && { item: lock[0], amount: lock[1] },
-      loot: loot && { draws: loot.n, rarities: loot.r ?? [], gear: (loot.gear ?? []).map((i) => items[i]), goods: (loot.goods ?? []).map(([i, chance, min, max]) => ({ item: items[i], chance, min, max })) },
+      own: own.map(stack),
+      loot: pools.map(({ n, chance = 100, r = [], gear, rarer, goods = [] }) => ({ draws: n, chance, rarities: r, gear: ids(gear), rarer: ids(rarer), goods: goods.map(stack) })),
       amount: (item) => amounts?.[item] ?? 1,
-      fish: fish.map((i) => items[i]),
+      fish: ids(fish),
       pages: read.map(([book, title, text]) => ({ book: this.text[book] ?? "", title: this.text[title] ?? "", text: this.text[text] ?? "" })),
       about: (about[layer.id] ?? []).map((i) => this.text[i]),
     };
