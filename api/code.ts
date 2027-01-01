@@ -18,7 +18,9 @@ const json = (body: unknown, status: number, cache: string) =>
 export const extractCode = (html: string): string | null => {
   const match = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html);
   if (!match) throw new Error("No page data");
-  const code: unknown = JSON.parse(match[1])?.props?.pageProps?.code;
+  const { code, dbAvailable } = (JSON.parse(match[1])?.props?.pageProps ?? {}) as { code?: unknown; dbAvailable?: unknown };
+  // Their page also loads while their database is asleep, just without builds.
+  if (!code && dbAvailable === false) throw new Error("Their database is offline");
   if (typeof code !== "string" || !code) return null;
   // Only ever pass on something shaped like a build.
   const build: unknown = JSON.parse(atob(code));

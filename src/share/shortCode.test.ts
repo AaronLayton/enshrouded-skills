@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET, extractCode } from "../../api/code";
 
-const page = (code: unknown) => `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { code } } })}</script></html>`;
+const page = (code: unknown, dbAvailable = true) => `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { code, dbAvailable } } })}</script></html>`;
 const build = btoa(JSON.stringify({ skills: ["1", "2"] }));
 const ID = "0123456789abcdef01234567";
 const ask = (id: string) => GET(new Request(`http://localhost/api/code?id=${id}`));
@@ -26,6 +26,8 @@ describe("short code lookup", () => {
     expect(await (await ask(ID)).json()).toEqual({ code: build });
     reply(page(null));
     expect((await ask(ID)).status).toBe(404);
+    reply(page(undefined, false));
+    expect((await ask(ID)).status).toBe(502);
     reply("down", 500);
     expect((await ask(ID)).status).toBe(502);
     reply("<html>changed</html>");

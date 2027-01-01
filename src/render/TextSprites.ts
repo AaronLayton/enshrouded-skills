@@ -15,6 +15,11 @@ export class TextSprites {
     return this.sprites.get(name);
   }
 
+  /** Draws everything again on the next frame, for a font that came late. */
+  refresh() {
+    this.key = "";
+  }
+
   /** `unit` is how many device pixels one 1440p pixel takes. */
   build(batch: Sprites, unit: number, labels: Record<string, string>, maxLevels: number[]) {
     const key = JSON.stringify([unit, labels]);

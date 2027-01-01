@@ -102,7 +102,9 @@ export class TreeRenderer {
     // Canvas text needs its font before the first draw.
     const fonts = Promise.all([document.fonts.load("700 29px Embervale"), document.fonts.load("400 27px Embervale")]).catch(() => {});
     this.images = await Promise.all([load("atlas.webp"), load("bg.webp"), load("ring.webp")]);
-    await fonts;
+    // A slow font must not hold up the tree: its text is redrawn on arrival.
+    await Promise.race([fonts, new Promise((resolve) => setTimeout(resolve, 1500))]);
+    void fonts.then(() => this.text.refresh());
     if (!this.disposed) this.setup();
   }
 
