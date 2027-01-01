@@ -94,10 +94,16 @@ export class TreeRenderer {
   }
 
   async load() {
-    const load = async (name: string) => {
-      const response = await fetch(`/game/${name}`);
-      if (!response.ok) throw new Error(`Could not load ${name}`);
-      return createImageBitmap(await response.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    const load = async (name: string, retries = 3): Promise<ImageBitmap> => {
+      try {
+        const response = await fetch(`/game/${name}`);
+        if (!response.ok) throw new Error(`Could not load ${name}: ${response.status}`);
+        return await createImageBitmap(await response.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      } catch (error) {
+        if (!retries) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 300 * (4 - retries)));
+        return load(name, retries - 1);
+      }
     };
     // Canvas text needs its font before the first draw.
     const fonts = Promise.all([document.fonts.load("700 29px Embervale"), document.fonts.load("400 27px Embervale")]).catch(() => {});

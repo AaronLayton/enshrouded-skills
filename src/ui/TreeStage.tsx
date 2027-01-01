@@ -144,6 +144,7 @@ export const TreeStage = (props: Props) => {
         latest.current.onReady();
       })
       .catch((error: unknown) => {
+        console.error(error);
         if (alive) latest.current.onError(error instanceof Error && /WebGL/.test(error.message) ? "gl" : "load");
       });
 
