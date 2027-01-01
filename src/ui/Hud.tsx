@@ -15,15 +15,18 @@ const TABS = [
   ["character", "N", 1749],
   ["skills", "H", 1983],
 ] as const;
-export const OTHER_TAB_KEYS = new Set<string>(TABS.filter(([name]) => name !== "skills").map(([, key]) => key));
+export type Page = "skills" | "character" | "backpack";
+const PAGES = new Set<string>(["skills", "character", "backpack"] satisfies Page[]);
+export const PAGE_KEYS = new Map<string, Page>(TABS.filter(([name]) => PAGES.has(name)).map(([name, key]) => [key, name as Page]));
+export const OTHER_TAB_KEYS = new Set<string>(TABS.filter(([name]) => !PAGES.has(name)).map(([, key]) => key));
 
-export const TopBar = ({ t, keysHidden, onOtherTab }: { t: T; keysHidden: boolean; onOtherTab: () => void }) => (
+export const TopBar = ({ t, page, keysHidden, onPage, onOtherTab }: { t: T; page: Page; keysHidden: boolean; onPage: (page: Page) => void; onOtherTab: () => void }) => (
   <nav className="top-bar" data-keys={keysHidden ? "off" : undefined}>
     <ul>
       <li className="tab-end"><Key>Q</Key></li>
       {TABS.map(([name, key]) => (
         <li key={name}>
-          <button type="button" className="tab" aria-current={name === "skills" ? "page" : undefined} tabIndex={name === "skills" ? undefined : -1} onClick={name === "skills" ? undefined : onOtherTab}>
+          <button type="button" className="tab" data-page={PAGES.has(name) || undefined} aria-current={name === page ? "page" : undefined} tabIndex={PAGES.has(name) ? undefined : -1} onClick={PAGES.has(name) ? () => onPage(name as Page) : onOtherTab}>
             <Key>{key}</Key>
             {t(name)}
           </button>

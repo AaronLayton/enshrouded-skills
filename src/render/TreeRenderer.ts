@@ -18,7 +18,7 @@ import {
   type NodeState,
 } from "./config";
 import { Sprites, type Rect, type Texture } from "./gl";
-import { TextSprites } from "./TextSprites";
+import { BADGE, TextSprites } from "./TextSprites";
 import { links, nodes, roots, type SceneNode } from "./scene";
 
 type Sprite = Rect & { w: number; h: number };
@@ -53,6 +53,8 @@ const MAX_LEVELS = [...new Set(nodes.map((n) => n.maxLevel))].filter((n) => n > 
 
 export type TreeView = {
   levels: Readonly<Record<string, number>>;
+  /** Levels that worn gear adds to a skill. */
+  bonus: Readonly<Record<string, number>>;
   selectable: ReadonlySet<string>;
   hovered: string | null;
   /** Search hits; everything else dims while this is set. */
@@ -62,7 +64,7 @@ export type TreeView = {
 
 export class TreeRenderer {
   readonly camera = new Camera();
-  view: TreeView = { levels: {}, selectable: new Set(), hovered: null, matches: null, labels: {} };
+  view: TreeView = { levels: {}, bonus: {}, selectable: new Set(), hovered: null, matches: null, labels: {} };
   /** Lowest CSS pixel the small-screen readouts reach. */
   hintTop = 190;
   /** 1440p pixels to device pixels for text and labels. */
@@ -106,7 +108,7 @@ export class TreeRenderer {
       }
     };
     // Canvas text needs its font before the first draw.
-    const fonts = Promise.all([document.fonts.load("700 29px Embervale"), document.fonts.load("400 27px Embervale")]).catch(() => {});
+    const fonts = Promise.all([document.fonts.load("700 29px Embervale"), document.fonts.load("400 20px 'Embervale Figures'", "0123/+")]).catch(() => {});
     this.images = await Promise.all([load("atlas.webp"), load("bg.webp"), load("ring.webp")]);
     // A slow font must not hold up the tree: its text is redrawn on arrival.
     await Promise.race([fonts, new Promise((resolve) => setTimeout(resolve, 1500))]);
@@ -240,7 +242,7 @@ export class TreeRenderer {
     const width = this.canvas.width;
     const height = this.canvas.height;
     const unit = (this.textUnit * dpr);
-    this.text.build(batch, Math.round(unit * 100) / 100, this.view.labels, MAX_LEVELS);
+    this.text.build(batch, Math.round(unit * 100) / 100, this.view.labels, MAX_LEVELS, [...new Set(Object.values(this.view.bonus))].sort());
 
     batch.begin(width, height);
 
@@ -278,14 +280,20 @@ export class TreeRenderer {
     // Seen from far off, the counters would hide the nodes.
     const near = clamp01((NODES.PassiveSkill.width * ui) / (10 * unit) - 2.6);
     for (const [node, x, y] of near > 0 ? visible : []) {
-      if (node.maxLevel < 2) continue;
+      const bonus = this.view.bonus[node.id] ?? 0;
+      if (node.maxLevel < 2 && !bonus) continue;
       const level = this.view.levels[node.id] ?? 0;
-      const sprite = this.text.get(`${level}/${node.maxLevel}:${level > 0 ? 1 : 0}`);
+      const sprite = this.text.get(`${level}/${node.maxLevel}${bonus ? `+${bonus}` : ""}:${level > 0 ? 1 : 0}`);
       if (!sprite) continue;
       const anim = this.nodeAnim.get(node.id)!;
       const alpha = level > 0 ? 1 : mix(0.72, 0.85, anim.reach);
-      const dy = (NODES[node.kind].width / 2) * ui * mix(1, NODES[node.kind].focusScale, anim.focus) - 8.5 * unit;
-      batch.quad(x, y + dy, sprite.w, sprite.h, 1, 1, 1, alpha * near * this.dim(node.id), sprite.uv);
+      const half = (NODES[node.kind].width / 2) * ui * mix(1, NODES[node.kind].focusScale, smooth(anim.focus));
+      const badge = bonus ? this.text.get("gear") : null;
+      if (badge) {
+        const shade = (level > 0 ? 1 : 0.68) * this.dim(node.id);
+        batch.quad(x + half - (BADGE / 2) * unit, y - half + (BADGE / 2 + 2) * unit, badge.w, badge.h, shade, shade, shade, near, badge.uv);
+      }
+      batch.quad(Math.round(x + sprite.w / 2) - sprite.w / 2, Math.round(y + half - 0.7 * unit), sprite.w, sprite.h, 1, 1, 1, alpha * near * this.dim(node.id), sprite.uv);
     }
     this.drawHints(ox, oy, px, py, ui, width, height, unit);
     batch.flush();

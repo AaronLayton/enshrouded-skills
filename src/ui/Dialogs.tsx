@@ -39,17 +39,17 @@ const LinkField = ({ label, hint, value, t, onCopied }: { label: string; hint: s
   );
 };
 
-type ShareProps = { t: T; onClose: () => void; onSource: (source: BuildSource) => Promise<boolean>; onBuild: (build: SkillBuild) => void; toast: (text: string) => void };
+type ShareProps = { t: T; onClose: () => void; onSource: (source: BuildSource) => Promise<boolean>; onBuild: (build: SkillBuild) => void; onSave: (file: File) => void; toast: (text: string) => void };
 
-export const ShareDialog = ({ t, onClose, onSource, onBuild, toast }: ShareProps) => {
+export const ShareDialog = ({ t, onClose, onSource, onBuild, onSave, toast }: ShareProps) => {
   const state = useStore((s) => s);
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   const pasteId = useId();
-  const empty = Object.keys(state.levels).length === 0;
+  const empty = Object.keys(state.levels).length === 0 && Object.keys(state.gear).length === 0;
   const links = useMemo(() => {
     const budget = sharedBudget(state);
-    return { own: compactLink(location.origin, state.levels, budget), other: legacyLink(state.levels, budget) };
+    return { own: compactLink(location.origin, state.levels, budget, state), other: legacyLink(state.levels, budget) };
   }, [state]);
 
   const load = async (event: FormEvent) => {
@@ -66,6 +66,11 @@ export const ShareDialog = ({ t, onClose, onSource, onBuild, toast }: ShareProps
   };
   const upload = async (file: File | undefined) => {
     if (!file) return;
+    if (/\.ksd$/i.test(file.name)) {
+      onSave(file);
+      onClose();
+      return;
+    }
     try {
       const build = parseSkillBuild(JSON.parse(await file.text()));
       if (!build) throw new Error();
@@ -99,7 +104,7 @@ export const ShareDialog = ({ t, onClose, onSource, onBuild, toast }: ShareProps
           <button type="button" className="text-button" disabled={empty} onClick={download}>{t("exportJson")}</button>
           <label className="text-button">
             {t("importJson")}
-            <input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => void upload(e.target.files?.[0])} />
+            <input type="file" accept="application/json,.json,.ksd" className="sr-only" onChange={(e) => void upload(e.target.files?.[0])} />
           </label>
         </div>
       </Panel>

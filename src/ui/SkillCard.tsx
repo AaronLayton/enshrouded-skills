@@ -34,6 +34,8 @@ const Cross = () => (
 type Props = {
   id: string;
   level: number;
+  /** Levels worn gear adds. */
+  bonus?: number;
   state: NodeState;
   locale: string;
   available: number;
@@ -48,7 +50,7 @@ type Props = {
 // "Unlocked" takes a hint of the class colour.
 const STATUS = { Ranger: "#e8ffce", Mage: "#ddfcff", Warrior: "#ffe0da", Neutral: "#fff3cf" };
 
-export const SkillCard = ({ id, level, state, locale, available, t, open = false, onUnlock, onRefund, titleId }: Props) => {
+export const SkillCard = ({ id, level, bonus = 0, state, locale, available, t, open = false, onUnlock, onRefund, titleId }: Props) => {
   const node = nodeById.get(id)!;
   const { name, description, perLevelLabel } = getSkillText(node.type, locale, level > 0 ? level : 1);
   const cost = SkillNodes.types[node.type].cost;
@@ -85,10 +87,11 @@ export const SkillCard = ({ id, level, state, locale, available, t, open = false
           <p className={`card-status is-${state}`}>
             <i>{unlocked ? <span className="icon icon-checkmark" /> : state === "inreach" ? <span className="icon icon-locked" /> : <Cross />}</i>
             {t(unlocked ? "unlocked" : state === "inreach" ? "locked" : "outOfReach")}
-            {unlocked && node.maxLevel > 1 && (
+            {((unlocked && node.maxLevel > 1) || bonus > 0) && (
               <span>
                 {" · "}
-                {t("level")} <b>{level}/{node.maxLevel}</b>
+                {t("level")} <b>{level}/{node.maxLevel}{bonus > 0 && <em className="bonus">+{bonus}</em>}</b>
+                {bonus > 0 && <small> {t("fromGear")}</small>}
               </span>
             )}
           </p>

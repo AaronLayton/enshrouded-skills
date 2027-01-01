@@ -23,6 +23,8 @@ type Props = {
   locale: string;
   help: string;
   matches: ReadonlySet<string> | null;
+  /** Levels that worn gear adds. */
+  bonus: Readonly<Record<string, number>>;
   /** Keyboard and pointer input pause while a card is open. */
   paused: boolean;
   tip: RefObject<HTMLDivElement | null>;
@@ -89,7 +91,7 @@ export const TreeStage = (props: Props) => {
     const camera = renderer.camera;
     rendererRef.current = renderer;
     // For still captures that are compared with the game.
-    if (import.meta.env.DEV) Object.assign(window, { tree: renderer });
+    if (import.meta.env.DEV) Object.assign(window, { tree: renderer, nodeById });
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const readMotion = () => void (renderer.reducedMotion = motion.matches);
     readMotion();
@@ -312,7 +314,8 @@ export const TreeStage = (props: Props) => {
     if (!renderer) return;
     renderer.view.labels = props.labels;
     renderer.view.matches = props.matches;
-  }, [props.labels, props.matches]);
+    renderer.view.bonus = props.bonus;
+  }, [props.labels, props.matches, props.bonus]);
 
   return (
     <>

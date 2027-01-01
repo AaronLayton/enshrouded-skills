@@ -5,5 +5,7 @@ dist
 *.local
 # Reference capture: large, and shows more than the skill tree. Not shipped.
 *.mp4
+# Anybody's save.
+*.ksd
 test-results
 playwright-report

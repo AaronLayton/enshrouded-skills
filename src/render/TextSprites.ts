@@ -5,6 +5,59 @@ import { CLASS_HINTS } from "./config";
 
 export type TextSprite = { uv: Rect; w: number; h: number };
 export const FONT_STACK = `"Harmonique Display", Harmonique, Embervale, "Noto Sans", sans-serif`;
+const FIGURES = `"Embervale Figures", ${FONT_STACK}`;
+/** Height of a figure on a 1440p screen. */
+const FIGURE_HEIGHT = 15.6;
+/** Width of the badge on skills that worn gear raises. */
+export const BADGE = 28;
+const SHIRT = new Path2D("M9.6 5.8 11.4 5.2Q14 7.4 16.6 5.2L18.4 5.8 23.4 8.2 22 12.9 19 12V22.6H9V12L6 12.9 4.6 8.2Z");
+
+/**
+ * "3/3+1" as the game sets it, its baseline at cy: a long thin slash, a small
+ * nought and room around the plus, over a tight dark edge with a little haze.
+ */
+const drawCounter = (ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, unit: number, color: string) => {
+  ctx.save();
+  // Sized by what the figures measure, so a fallback font fits as well.
+  ctx.font = `400 100px ${FIGURES}`;
+  const px = (FIGURE_HEIGHT / ctx.measureText("3").actualBoundingBoxAscent) * 100;
+  const glyphs = [...text].map((char) => {
+    const size = char === "0" ? px * 0.9 : px;
+    ctx.font = `400 ${size}px ${FIGURES}`;
+    return { char, size, width: char === "/" ? 9.6 : char === "+" ? 18 : ctx.measureText(char).width + (char === "1" ? -0.6 : 0.3) };
+  });
+  ctx.translate(cx, cy);
+  ctx.scale(unit, unit);
+  ctx.lineJoin = ctx.lineCap = "round";
+  const slash = new Path2D("M-4.9 1.7-3 1.7 4.9-18.6 2.9-18.6Z");
+  const plus = new Path2D("M-5.6-8.9H-.9V-13.6H.9V-8.9H5.6V-7.2H.9V-2.4H-.9V-7.2H-5.6Z");
+  const draw = (edge: boolean) => {
+    let x = -glyphs.reduce((sum, g) => sum + g.width, 0) / 2;
+    for (const { char, size, width } of glyphs) {
+      const mid = x + width / 2;
+      x += width;
+      const shape = char === "/" ? slash : char === "+" ? plus : null;
+      ctx.save();
+      ctx.translate(mid, 0);
+      if (shape) edge ? ctx.stroke(shape) : ctx.fill(shape);
+      else {
+        ctx.font = `400 ${size}px ${FIGURES}`;
+        if (edge) ctx.strokeText(char, 0, 0);
+        else ctx.fillText(char, 0, 0);
+      }
+      ctx.restore();
+    }
+  };
+  ctx.shadowColor = "rgba(0,0,0,.85)";
+  ctx.shadowBlur = 3 * unit;
+  ctx.strokeStyle = "rgba(18,10,12,.6)";
+  ctx.lineWidth = 2.2;
+  draw(true);
+  ctx.shadowColor = "transparent";
+  ctx.fillStyle = color;
+  draw(false);
+  ctx.restore();
+};
 
 export class TextSprites {
   texture: Texture | null = null;
@@ -21,8 +74,8 @@ export class TextSprites {
   }
 
   /** `unit` is how many device pixels one 1440p pixel takes. */
-  build(batch: Sprites, unit: number, labels: Record<string, string>, maxLevels: number[]) {
-    const key = JSON.stringify([unit, labels]);
+  build(batch: Sprites, unit: number, labels: Record<string, string>, maxLevels: number[], bonuses: number[]) {
+    const key = JSON.stringify([unit, labels, bonuses]);
     if (key === this.key) return;
     this.key = key;
     this.sprites.clear();
@@ -49,22 +102,34 @@ export class TextSprites {
       shelf = Math.max(shelf, h + 2);
     };
 
-    const levelPx = 27 * unit;
-    ctx.font = `400 ${levelPx}px ${FONT_STACK}`;
     for (const max of maxLevels) {
       for (let level = 0; level <= max; level++) {
-        const text = `${level}/${max}`;
-        for (const lit of [0, 1]) {
-          place(`${text}:${lit}`, ctx.measureText(text).width + 20 * unit, 40 * unit, (cx, cy) => {
-            ctx.shadowColor = "rgba(0,0,0,.95)";
-            ctx.shadowBlur = 5 * unit;
-            ctx.fillStyle = lit ? "rgba(238,234,228,.92)" : "#a8a3a3";
-            ctx.fillText(text, cx, cy + levelPx * 0.3 - 1.5 * unit);
-            ctx.shadowColor = "transparent";
-          });
+        for (const bonus of [0, ...bonuses]) {
+          const text = bonus ? `${level}/${max}+${bonus}` : `${level}/${max}`;
+          for (const lit of [0, 1]) {
+            place(`${text}:${lit}`, (text.length * 13 + 16) * unit, 48 * unit, (cx, cy) => drawCounter(ctx, text, cx, cy, unit, lit ? "#f1ede4" : "#9b9495"));
+          }
         }
       }
     }
+    place("gear", (BADGE + 6) * unit, (BADGE + 6) * unit, (cx, cy) => {
+      ctx.save();
+      ctx.translate(cx - (BADGE / 2) * unit, cy - (BADGE / 2) * unit);
+      ctx.scale(unit, unit);
+      ctx.beginPath();
+      ctx.roundRect(0.9, 0.9, BADGE - 1.8, BADGE - 1.8, 4);
+      ctx.shadowColor = "rgba(0,0,0,.7)";
+      ctx.shadowBlur = 3 * unit;
+      ctx.fillStyle = "#10241a";
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = "#62bd70";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.fillStyle = "#6fc878";
+      ctx.fill(SHIRT);
+      ctx.restore();
+    });
 
     const labelPx = 29 * unit;
     ctx.font = `700 ${labelPx}px ${FONT_STACK}`;

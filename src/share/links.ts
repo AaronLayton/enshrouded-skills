@@ -6,14 +6,16 @@
 //   ?code=<base64>    the whole build, in their format
 //   ?focus=<node>     opens one skill
 //   ?b=<compact>      our own short form (see compact.ts)
+//   &g=<gear>&n=<name>  with ?b=, what the build wears and what it is called
 import { decodeSkillBuild, encodeSkillBuild, selectionToBuild, type SkillBuild, type SkillSelection } from "../core";
+import { decodeGear, encodeGear, type Gear } from "../gear/gear";
 import { decodeCompact, encodeCompact } from "./compact";
 
 export const LEGACY_SITE = "https://www.enshrouded-skill-tree.com";
 const SHORT_CODE = /^[0-9a-f]{24}$/i;
 
 export type BuildSource =
-  | { kind: "build"; build: SkillBuild }
+  | { kind: "build"; build: SkillBuild; gear?: Gear; name?: string }
   | { kind: "shortCode"; id: string }
   | { kind: "none" }
   | { kind: "invalid" };
@@ -31,7 +33,9 @@ export const readParams = (params: URLSearchParams): BuildSource => {
   const compact = params.get("b");
   if (compact) {
     const build = decodeCompact(compact);
-    return build ? { kind: "build", build } : { kind: "invalid" };
+    if (!build) return { kind: "invalid" };
+    // Skills still load when the gear part of a link was cut short.
+    return { kind: "build", build, gear: decodeGear(params.get("g") ?? "") ?? {}, name: params.get("n") ?? "" };
   }
   const shortCode = params.get("shortCode");
   if (shortCode) return SHORT_CODE.test(shortCode) ? { kind: "shortCode", id: shortCode.toLowerCase() } : { kind: "invalid" };
@@ -61,6 +65,12 @@ export const resolveShortCode = async (id: string, signal?: AbortSignal): Promis
 };
 
 type Budget = { playerLevel?: number; unlockedBiomes?: string[] };
-export const compactLink = (origin: string, levels: SkillSelection, budget: Budget) => `${origin}/?b=${encodeCompact(levels, budget)}`;
+export const compactLink = (origin: string, levels: SkillSelection, budget: Budget, { gear = {}, name = "" }: { gear?: Gear; name?: string } = {}) => {
+  const params = new URLSearchParams({ b: encodeCompact(levels, budget) });
+  const worn = encodeGear(gear);
+  if (worn) params.set("g", worn);
+  if (name.trim()) params.set("n", name.trim());
+  return `${origin}/?${params}`;
+};
 export const legacyLink = (levels: SkillSelection, budget: Budget) =>
   `${LEGACY_SITE}/?code=${encodeURIComponent(encodeSkillBuild(selectionToBuild(levels, budget)))}`;

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SkillNodes, getNodeName, type SkillBuild } from "./core";
+import { bonusLevels, loadItems, skillBoosts, useItems } from "./gear/data";
+import { gearFromSave, type Gear } from "./gear/gear";
 import { CLASS_HINTS, type NodeState } from "./render/config";
 import { nodeById } from "./render/scene";
 import { detectLocale, loadLocale, translate, type TextKey } from "./i18n";
 import { readParams, resolveShortCode, type BuildSource } from "./share/links";
-import { commit, getState, loadBuild, previewAction, resetBuild, savedLocale, summary, updateSettings, useStore } from "./state/store";
+import { commit, getState, loadBuild, loadCharacter, previewAction, resetBuild, savedLocale, summary, updateSettings, useStore } from "./state/store";
 import { play, setSoundEnabled, wakeAudio } from "./audio/sounds";
 import { preloadCardArt } from "./ui/CardArt";
 import { ConfirmDialog, SettingsDialog, ShareDialog } from "./ui/Dialogs";
-import { Legend, OTHER_TAB_KEYS, Points, Stats, Tools, TopBar } from "./ui/Hud";
+import { GearPage } from "./ui/Gear";
+import { Legend, OTHER_TAB_KEYS, PAGE_KEYS, Points, Stats, Tools, TopBar, type Page } from "./ui/Hud";
 import { Modal } from "./ui/Modal";
 import { Search } from "./ui/Search";
 import { SkillCard } from "./ui/SkillCard";
@@ -23,6 +26,8 @@ type Open =
   | { kind: "refund"; id: string; also: number }
   | { kind: "cap" };
 
+const BASE_TITLE = document.title;
+const NO_BONUS: Record<string, number> = {};
 const CAP_HINT_KEY = "capMessage" satisfies TextKey;
 
 export const App = () => {
@@ -35,6 +40,8 @@ export const App = () => {
   const [searching, setSearching] = useState(false);
   const [matches, setMatches] = useState<ReadonlySet<string> | null>(null);
   const [closed, setClosed] = useState(false);
+  const [page, setPage] = useState<Page>("skills");
+  const [picking, setPicking] = useState(false);
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
   const stage = useRef<StageHandle>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -61,10 +68,13 @@ export const App = () => {
   }, [locale]);
   useEffect(() => setSoundEnabled(state.sound), [state.sound]);
 
+  const items = useItems(locale, page !== "skills" || Object.keys(state.gear).length > 0, () => say(t("itemsError")));
+  const bonus = useMemo(() => (items ? bonusLevels(skillBoosts(state.gear, items)) : NO_BONUS), [items, state.gear]);
+
   const showBuild = useCallback(
-    (build: SkillBuild, shared: boolean) => {
+    (build: SkillBuild, shared: boolean, extras: { gear?: Gear; name?: string } = {}) => {
       stage.current?.snap();
-      const report = loadBuild(build, { shared });
+      const report = loadBuild(build, { shared, ...extras });
       const names = (ids: string[]) => [...new Set(ids.map((id) => getNodeName(id, getState().locale)))].join(", ");
       if (report.removed.length) say(t("skillsRemoved", { names: names(report.removed) }));
       else if (report.disconnected.length) say(t("skillsDisconnected", { names: names(report.disconnected) }));
@@ -82,7 +92,7 @@ export const App = () => {
         return false;
       }
       if (source.kind === "build") {
-        showBuild(source.build, shared);
+        showBuild(source.build, shared, source);
         return true;
       }
       say(t("loadingBuild"));
@@ -97,6 +107,43 @@ export const App = () => {
     },
     [say, showBuild, t],
   );
+
+  const openSave = useCallback(
+    async (file: File) => {
+      try {
+        const [{ readCharacter }, bytes, known] = await Promise.all([import("./gear/save"), file.arrayBuffer(), loadItems(getState().locale)]);
+        const character = readCharacter(new Uint8Array(bytes));
+        stage.current?.snap();
+        loadCharacter(character, gearFromSave(character.items, known.kind));
+        say(t("saveLoaded", { level: character.playerLevel, skills: Object.keys(character.skills).length, items: character.items.length }));
+        void play("select");
+      } catch (error) {
+        const reason = error instanceof Error && error.name === "SaveError" ? (error as Error & { reason: string }).reason : "";
+        say(t(reason === "unreadable" ? "saveUnreadable" : reason ? "saveWrong" : "itemsError"));
+        void play("failed");
+      }
+    },
+    [say, t],
+  );
+  // A save can be dropped anywhere on the page.
+  useEffect(() => {
+    const over = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
+    const drop = (e: DragEvent) => {
+      const file = e.dataTransfer?.files[0];
+      if (!file) return;
+      e.preventDefault();
+      void openSave(file);
+    };
+    addEventListener("dragover", over);
+    addEventListener("drop", drop);
+    return () => {
+      removeEventListener("dragover", over);
+      removeEventListener("drop", drop);
+    };
+  }, [openSave]);
+  useEffect(() => {
+    document.title = state.name ? `${state.name} · Enshrouded Skill Tree` : BASE_TITLE;
+  }, [state.name]);
 
   // The link this page was opened with.
   const started = useRef(false);
@@ -163,23 +210,38 @@ export const App = () => {
     setTimeout(() => void play("open"), 60);
   };
 
-  const actions = useRef({ closeTree, openTree, unlock, refund });
-  actions.current = { closeTree, openTree, unlock, refund };
+  const goTo = (next: Page) => {
+    if (next === page) return;
+    void play(next === "skills" ? "back" : "click");
+    stage.current?.clearHover();
+    setSearching(false);
+    setPage(next);
+  };
+
+  const actions = useRef({ closeTree, openTree, unlock, refund, goTo });
+  actions.current = { closeTree, openTree, unlock, refund, goTo };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (open || e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.target as HTMLElement).closest("input, select, textarea")) return;
+      if (open || picking || e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.target as HTMLElement).closest("input, select, textarea")) return;
       const letter = e.key.toUpperCase();
       if (closed) {
         if (letter === "H" || e.key === "Enter" || e.key === "Escape") actions.current.openTree();
         return;
       }
-      if (e.key === "Escape") {
+      const tab = PAGE_KEYS.get(letter);
+      if (tab) actions.current.goTo(tab);
+      else if (letter === "C") setOpen({ kind: "share" });
+      else if (page !== "skills") {
+        if (e.key === "Escape") actions.current.goTo("skills");
+        else if (OTHER_TAB_KEYS.has(letter)) say(t("notHere"));
+        else return;
+      }
+      else if (e.key === "Escape") {
         if (searching) setSearching(false);
         else actions.current.closeTree();
       }
       else if (letter === "F") setSearching((on) => !on);
       else if (letter === "T") stage.current?.overview();
-      else if (letter === "C") setOpen({ kind: "share" });
       else if (letter === "R") setOpen({ kind: "reset" });
       else if (letter === "P") setOpen({ kind: "settings" });
       else if (OTHER_TAB_KEYS.has(letter)) say(t("notHere"));
@@ -190,7 +252,7 @@ export const App = () => {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [open, closed, searching, say, t]);
+  }, [open, closed, searching, page, picking, say, t]);
 
   const labels = useMemo(() => Object.fromEntries(CLASS_HINTS.map(({ nameKey }) => [nameKey, t(`class_${nameKey}` as TextKey)])), [t]);
   const nodeState = (id: string): NodeState => (state.levels[id] ? "activated" : state.selectable.has(id) ? "inreach" : "outofreach");
@@ -201,6 +263,7 @@ export const App = () => {
     <SkillCard
       id={id}
       level={state.levels[id] ?? 0}
+      bonus={bonus[id]}
       state={nodeState(id)}
       locale={locale}
       available={available}
@@ -220,16 +283,17 @@ export const App = () => {
     );
   }
   return (
-    <main className="screen" data-ready={ready || undefined} data-closed={closed || undefined} data-modal={open ? "" : undefined}>
+    <main className="screen" data-ready={ready || undefined} data-closed={closed || undefined} data-modal={open || picking ? "" : undefined} data-page={page}>
       <h1 className="sr-only">Enshrouded {t("skills")}</h1>
-      <div className="world" inert={closed}>
+      <div className="world" inert={closed || page !== "skills"}>
         <TreeStage
           ref={stage}
           labels={labels}
           locale={locale}
           help={t("treeHelp")}
           matches={matches}
-          paused={!!open || closed}
+          bonus={bonus}
+          paused={!!open || closed || page !== "skills"}
           tip={tip}
           onHover={setHovered}
           onOpen={openSkill}
@@ -264,7 +328,10 @@ export const App = () => {
         )}
         <div className="veil" />
       </div>
-      <TopBar t={t} keysHidden={!!open} onOtherTab={() => say(t("notHere"))} />
+      {page !== "skills" && !closed && (
+        <GearPage page={page} items={items} t={t} locale={locale} onFile={(file) => void openSave(file)} onClose={() => goTo("skills")} onShare={() => setOpen({ kind: "share" })} onModal={setPicking} />
+      )}
+      <TopBar t={t} page={page} onPage={goTo} keysHidden={!!open || picking} onOtherTab={() => say(t("notHere"))} />
       {hovered && !open && !closed && SkillNodes.nodes[hovered] && (
         <div ref={tip} key={hovered} className="tip" role="tooltip">
           {card(hovered, false)}
@@ -275,7 +342,7 @@ export const App = () => {
           {card(open.id, true)}
         </Modal>
       )}
-      {open?.kind === "share" && <ShareDialog t={t} onClose={close} onSource={openSource} onBuild={(build) => showBuild(build, false)} toast={say} />}
+      {open?.kind === "share" && <ShareDialog t={t} onClose={close} onSource={openSource} onBuild={(build) => showBuild(build, false)} onSave={(file) => void openSave(file)} toast={say} />}
       {open?.kind === "settings" && <SettingsDialog t={t} onClose={close} />}
       {open?.kind === "reset" && (
         <ConfirmDialog t={t} title={t("resetTitle")} message={t("resetMessage")} confirm={t("reset")} onClose={close} onConfirm={() => { resetBuild(); void play("refund"); }} />

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import {
   BIOMES,
   MAX_PLAYER_LEVEL,
+  SkillNodes,
   applySkillAction,
   buildToSelection,
   clampFlameLevel,
@@ -15,6 +16,9 @@ import {
   type SkillBuild,
   type SkillSelection,
 } from "../core";
+import { readGear, type Gear } from "../gear/gear";
+import type { Character, SavedItem } from "../gear/save";
+import { inUnlockOrder } from "../share/order";
 
 const ALL_BIOMES = BIOMES.map((b) => b.id);
 const STORAGE_KEY = "enshrouded-skills";
@@ -28,8 +32,16 @@ export type State = {
   hardCap: boolean;
   sound: boolean;
   locale: string;
+  /** What the build is called, and what it wears and carries. */
+  name: string;
+  gear: Gear;
+  /** Everything a loaded save had, for the backpack and for choosing gear. */
+  owned: SavedItem[];
 };
 type Saved = Partial<Omit<State, "selectable">>;
+
+const NAME_LENGTH = 48;
+export const cleanName = (name: string) => name.replace(/\s+/g, " ").trimStart().slice(0, NAME_LENGTH);
 
 const readSaved = (): Saved => {
   try {
@@ -52,6 +64,9 @@ let state: State = {
   hardCap: saved.hardCap !== false,
   sound: saved.sound !== false,
   locale: "en",
+  name: typeof saved.name === "string" ? cleanName(saved.name) : "",
+  gear: readGear(saved.gear),
+  owned: Array.isArray(saved.owned) ? saved.owned.filter((item) => item && Number.isInteger(item.id)) : [],
 };
 export const savedLocale = typeof saved.locale === "string" ? saved.locale : undefined;
 
@@ -112,7 +127,8 @@ export const resetBuild = () => {
 
 export type LoadReport = { removed: string[]; disconnected: string[]; clamped: string[]; differentTree: boolean };
 
-export const loadBuild = (build: SkillBuild, { shared }: { shared: boolean }): LoadReport => {
+type Extras = { shared: boolean; gear?: Gear; name?: string };
+export const loadBuild = (build: SkillBuild, { shared, gear = {}, name = "" }: Extras): LoadReport => {
   const { selection, removed, disconnected, clamped } = sanitizeSelection(buildToSelection(build));
   viewingShared = shared;
   const level = build.playerLevel;
@@ -120,8 +136,33 @@ export const loadBuild = (build: SkillBuild, { shared }: { shared: boolean }): L
     levels: selection,
     playerLevel: typeof level === "number" && Number.isFinite(level) ? Math.min(MAX_PLAYER_LEVEL, Math.max(1, Math.floor(level))) : MAX_PLAYER_LEVEL,
     biomes: Array.isArray(build.unlockedBiomes) ? ALL_BIOMES.filter((id) => build.unlockedBiomes!.includes(id)) : ALL_BIOMES,
+    gear,
+    name: cleanName(name),
   });
   return { removed, disconnected, clamped, differentTree: isDifferentTreeVersion(build) };
+};
+
+/** A character from a save: skills, level, what it wears and all it owns. */
+export const loadCharacter = (character: Character, gear: Gear): LoadReport => {
+  const { selection, removed, disconnected, clamped } = sanitizeSelection(character.skills);
+  edited();
+  set({
+    levels: Object.fromEntries(inUnlockOrder(selection, SkillNodes).map((id) => [id, selection[id]])),
+    playerLevel: Math.min(MAX_PLAYER_LEVEL, Math.max(1, character.playerLevel)),
+    gear,
+    owned: character.items,
+    name: "",
+  });
+  return { removed, disconnected, clamped, differentTree: character.unknownSkills > 0 };
+};
+
+export const setGear = (gear: Gear) => {
+  edited();
+  set({ gear });
+};
+export const setName = (name: string) => {
+  edited();
+  set({ name: cleanName(name) });
 };
 
 export const updateSettings = (patch: Partial<Pick<State, "playerLevel" | "biomes" | "flameLevel" | "hardCap" | "sound" | "locale">>) => {
