@@ -1,0 +1,9 @@
+node_modules
+dist
+.vercel
+.env*
+*.local
+# Reference capture: large, and shows more than the skill tree. Not shipped.
+*.mp4
+test-results
+playwright-report

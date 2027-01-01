@@ -1,0 +1,20 @@
+{
+  "notHere": "Only the skill tree made it out of Embervale.",
+  "gameLink": "Link for enshrouded-skill-tree.com",
+  "gameLinkHint": "Opens this build on the other planner.",
+  "shareHint": "Holds the whole build, so it never expires.",
+  "pasteHint": "A link from here or enshrouded-skill-tree.com, a short code, or a build code",
+  "load": "Load",
+  "loadingBuild": "Fetching the shared build…",
+  "shortCodeMissing": "That short link has no build behind it.",
+  "shortCodeDown": "enshrouded-skill-tree.com is not answering, so this short link can't be read right now.",
+  "opensTree": "Open the skill tree",
+  "noMatches": "Nothing matches",
+  "aboutText": "A fan-made recreation of Enshrouded's skill tree. Not affiliated with Keen Games; the game's art and sounds belong to them.",
+  "aboutData": "Skill data and planner rules come from rossicler's enshrouded-skill-tree, which is free software like this site.",
+  "source": "Source code on GitHub",
+  "glError": "This page draws the tree with WebGL 2, which this browser has turned off or does not support.",
+  "loadError": "The skill tree's art could not be loaded. Check your connection and reload.",
+  "explored": "Explored",
+  "treeHelp": "Skill tree. Arrow keys move between skills, Enter opens one, Space unlocks it, Delete refunds it."
+}
