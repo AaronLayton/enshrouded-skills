@@ -3,8 +3,8 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { clampFlameLevel } from "../core";
 import type { Items } from "../gear/data";
-import { GROUPS, WORLD, loadGathered, loadYield, useWorld, type Layer, type LayerId, type Spot, type World } from "../map/data";
-import { explored, forgetProgress, inOrder, judge, tally, useProgress, type Tally } from "../map/progress";
+import { GROUPS, WORLD, closeBy, loadGathered, loadYield, useDetails, useWorld, type Layer, type LayerId, type Spot, type World } from "../map/data";
+import { explored, forgetProgress, inOrder, isLeft, judge, tally, useProgress, type Tally } from "../map/progress";
 import { MapStage, type Pose, type Scene } from "../map/stage";
 import { play } from "../audio/sounds";
 import { getState, updateSettings, useStore } from "../state/store";
@@ -12,6 +12,7 @@ import type { TextKey } from "../i18n";
 import type { T } from "./Hud";
 import { Picture } from "./ItemInfo";
 import { LoadSave } from "./LoadSave";
+import { PlaceCard } from "./PlaceCard";
 import { Key } from "./bits";
 
 type Cover = "hidden" | "shaded" | "shown";
@@ -19,14 +20,17 @@ const COVERS: Record<Cover, number> = { shown: 0, shaded: 0.5, hidden: 1 };
 /** The places the game itself marks. Everything is shown until someone chooses. */
 const MAIN: readonly LayerId[] = ["altar", "spire", "shrine", "sanctum", "night", "obelisk", "forge", "balefire", "travel", "root", "halls", "vault", "dungeon", "lair", "tomb", "area", "boss", "npc"];
 const SETTINGS_KEY = "enshrouded-map";
+const SETTINGS_VERSION = 2;
 type Settings = { hidden: LayerId[]; cover: Cover; onlyMissing: boolean; panel: boolean };
 const readSettings = (): Settings => {
-  const first: Settings = { hidden: [], cover: "shaded", onlyMissing: false, panel: true };
+  // What a save has not uncovered is hidden, like in the game, until someone lifts it.
+  const first: Settings = { hidden: [], cover: "hidden", onlyMissing: false, panel: true };
   try {
-    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings>;
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings> & { version?: number };
     return {
       hidden: Array.isArray(saved.hidden) ? saved.hidden : first.hidden,
-      cover: saved.cover && saved.cover in COVERS ? saved.cover : first.cover,
+      // Before version 2 this was kept without anybody having chosen it.
+      cover: saved.version === SETTINGS_VERSION && saved.cover && saved.cover in COVERS ? saved.cover : first.cover,
       onlyMissing: saved.onlyMissing === true,
       panel: saved.panel !== false,
     };
@@ -51,6 +55,7 @@ const depth = ({ layer }: Spot) => (layer.fixed ? 1 : -GROUPS.indexOf(layer.grou
 type View = { kind: "home" } | { kind: "layer"; layer: Layer; region: number } | { kind: "region"; region: number } | { kind: "people" };
 const HOME: View = { kind: "home" };
 const ROWS = 120;
+const NEAR = 8;
 const PEOPLE: readonly LayerId[] = ["altar", "spire", "npc", "folk"];
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
 const percent = (share: number, locale: string) => share.toLocaleString(locale, { style: "percent", maximumFractionDigits: share > 0 && share < 0.1 ? 1 : 0 });
@@ -78,12 +83,14 @@ type Props = {
 
 export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose, toast }: Props) => {
   const world = useWorld(locale, () => toast(t("mapError")));
+  const details = useDetails(locale, !!world, () => toast(t("mapError")));
   const progress = useProgress();
   const flame = useStore((s) => s.flameLevel);
   const [{ hidden, cover, onlyMissing, panel }, setSettings] = useState(readSettings);
   const [view, setView] = useState<View>(HOME);
   const [selected, setSelected] = useState<Spot | null>(null);
   const [hovered, setHovered] = useState<Spot | null>(null);
+  const [opened, setOpened] = useState<number | null>(null);
   const [waypoint, setWaypoint] = useState<{ x: number; v: number } | null>(link?.pin ? { x: link.x, v: link.v } : null);
   const [query, setQuery] = useState("");
   const [gathered, setGathered] = useState<Record<string, number> | null>(null);
@@ -91,7 +98,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const [failed, setFailed] = useState(false);
   const back = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null);
   const side = useRef<HTMLElement>(null), scroll = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
-  const tip = useRef<HTMLDivElement>(null), readout = useRef<HTMLParagraphElement>(null);
+  const tip = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), readout = useRef<HTMLParagraphElement>(null);
   const stage = useRef<MapStage | null>(null);
   const searchId = useId();
 
@@ -99,7 +106,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     setSettings((old) => {
       const next = { ...old, ...patch };
       try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...next, version: SETTINGS_VERSION }));
       } catch {
         // Nowhere to keep it; it holds for this visit.
       }
@@ -132,18 +139,27 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
 
   // The card of the place in question stays beside it while the map moves.
   const spot = selected ?? hovered;
+  const detail = useMemo(() => (spot && details ? details.of(spot) : null), [spot, details]);
+  const around = useMemo(() => (selected && world && selected.layer.group !== "loot" ? closeBy(world.spots, selected).slice(0, NEAR) : []), [selected, world]);
+  useEffect(() => {
+    setOpened(null);
+    body.current?.scrollTo(0, 0);
+  }, [selected]);
   const placeTip = () => {
     const card = tip.current, map = stage.current;
     if (!card || !map || !spot) return;
     const p = map.toScreen(spot.x, spot.v);
-    const { offsetWidth: width, offsetHeight: height } = card;
     const room = front.current!.getBoundingClientRect();
+    // Clear of the key hints, where those are shown.
+    const keys = front.current!.parentElement!.querySelector(".legend")?.getBoundingClientRect();
+    const floor = Math.min(room.height - inset.bottom, keys?.height ? keys.top - room.top : Infinity);
+    card.style.maxHeight = `${Math.round((floor - inset.top - 16) * (room.width < 760 ? 0.75 : 1))}px`;
+    const { offsetWidth: width, offsetHeight: height } = card;
     const gap = 44 * (innerHeight / 1440) + 6, { top: roof } = inset;
     const free = room.width - inset.right;
     const left = p.x + gap + width <= free - 8 ? p.x + gap : p.x - gap - width;
     // With no room on either side it goes above or below.
     const beside = p.x + gap + width <= free - 8 || p.x - gap - width >= 8;
-    const floor = room.height - inset.bottom;
     const top = beside ? p.y - height / 3 : p.y + gap + height <= floor - 8 ? p.y + gap : p.y - gap - height;
     card.style.transform = `translate(${Math.round(Math.max(8, Math.min(free - width - 8, beside ? left : p.x - width / 2)))}px, ${Math.round(Math.max(8, Math.min(floor - height - 8, top) - roof))}px)`;
     card.style.visibility = p.x < -40 || p.y < roof - 40 || p.x > free + 40 || p.y > room.height - inset.bottom + 40 ? "hidden" : "visible";
@@ -263,13 +279,14 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     people: openPeople,
     locate: () => waypoint && stage.current?.go({ ...waypoint, zoom: Math.max(6, stage.current.pose.zoom) }),
     back: () => {
-      if (selected) setSelected(null);
+      if (opened !== null) setOpened(null);
+      else if (selected) setSelected(null);
       else if (view.kind !== "home") setView(HOME);
       else if (crop) setCrop(null);
       else return false;
       return true;
     },
-  }), [panel, waypoint, selected, view, crop]);
+  }), [panel, waypoint, selected, opened, view, crop]);
 
   // ---- the panel
 
@@ -302,8 +319,9 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     const spots = (byLayer.get(layer.id) ?? []).filter((one) => !region || one.region === region);
     if (!spots.length) return null;
     const sum = region ? (status ? tally(spots, status) : null) : tallies?.get(layer.id);
+    const left = !onlyMissing || !status || spots.some((one) => isLeft(one, status));
     return (
-      <li key={layer.id} data-off={!shownSet.has(layer.id) || undefined}>
+      <li key={layer.id} data-off={!shownSet.has(layer.id) || !left || undefined}>
         <button type="button" className="layer" aria-pressed={shownSet.has(layer.id)} onClick={() => toggle(layer)}>
           <Mark layer={layer} />
           <span>{layerName(layer)}</span>
@@ -315,7 +333,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     );
   };
   const STATUS: Record<string, TextKey> = { done: "statusDone", found: "statusFound", missing: "statusMissing", open: "statusOpen" };
-  const spotRow = (one: Spot, place = true) => {
+  const spotRow = (one: Spot, place = true, note = "") => {
     const s = status?.(one);
     return (
       <li key={one.id}>
@@ -323,7 +341,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
           <Mark layer={one.layer} />
           <span>
             {spotName(one)}
-            <small>{[place && world?.placeOf(one), items ? one.items.map(items.name).filter((name) => name !== one.name).join(", ") : ""].filter(Boolean).join(" · ")}</small>
+            <small>{[note, place && world?.placeOf(one), items ? one.items.map(items.name).filter((name) => name !== one.name).join(", ") : ""].filter(Boolean).join(" · ")}</small>
           </span>
           {s === "done" && <i className="icon icon-checkmark" role="img" aria-label={t("statusDone")} />}
           {s === "found" && <em>{t("statusFound")}</em>}
@@ -383,6 +401,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
               {!progress.world && <p className="quiet">{t("mapAddWorld")}</p>}
               {!progress.character && <p className="quiet">{t("mapAddCharacter")}</p>}
               <label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => change({ onlyMissing: e.target.checked })} /> {t("mapOnlyMissing")}</label>
+              {onlyMissing && <p className="quiet">{t("mapMissingNote")}</p>}
               {fog && (
                 <fieldset className="chips"><legend>{t("mapCover")}</legend>
                   {(Object.keys(COVERS) as Cover[]).map((one) => <button key={one} type="button" aria-pressed={cover === one} onClick={() => change({ cover: one })}>{t(`cover_${one}`)}</button>)}
@@ -448,14 +467,19 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       )}
       <p ref={readout} className="map-readout" aria-hidden />
       {spot && world && (
-        <div ref={tip} className="map-tip" data-pinned={selected ? "" : undefined} role={selected ? "dialog" : "tooltip"} aria-label={spotName(spot)}>
-          <header><Mark layer={spot.layer} /><div><h2>{spotName(spot)}</h2><p>{[spotName(spot) !== layerName(spot.layer) && layerName(spot.layer), world.placeOf(spot)].filter(Boolean).join(" · ")}</p></div></header>
+        <div ref={tip} className="map-tip" data-pinned={selected ? "" : undefined} data-wide={opened !== null || spot.items.length > 0 || !!detail?.loot || !!detail?.pages.length || !!detail?.fish.length || undefined} role={selected ? "dialog" : "tooltip"} aria-label={spotName(spot)}>
+          <header><Mark layer={spot.layer} /><div><h2>{spotName(spot)}</h2><p>{[spotName(spot) !== layerName(spot.layer) && layerName(spot.layer), detail?.level && `${world.say("level")} ${detail.level}`, world.placeOf(spot)].filter(Boolean).join(" · ")}</p></div>{selected && <button type="button" className="tip-close" aria-label={t("close")} onClick={() => { void play("back"); setSelected(null); setHovered(null); }}>×</button>}</header>
           {status && <p className="spot-status" data-status={status(spot)}>{t(STATUS[status(spot)])}</p>}
-          {spot.items.length > 0 && items && <ul className="spot-items">{spot.items.slice(0, 8).map((id, i) => <li key={i}><span><Picture items={items} id={id} /></span>{items.name(id)}</li>)}</ul>}
           {(() => {
             const level = world.land.shroudAt(spot.x, spot.v);
             return level > flame && level <= 10 ? <p className="spot-warn">{t("mapTooDeadly", { level })}</p> : null;
           })()}
+          <div ref={body} className="place-body">
+            <PlaceCard spot={spot} detail={detail} items={items} full={!!selected} opened={selected && opened} locale={locale} t={t} onItem={(id) => { void play(id === null ? "back" : "click"); setOpened(id); body.current?.scrollTo(0, 0); }}
+              near={around.length > 0 && (
+                <section className="choices"><h3>{t("infoNear")}</h3><ul className="spots">{around.map(({ spot: one, far }) => spotRow(one, false, `${Math.round(far)} m`))}</ul></section>
+              )} />
+          </div>
           {selected && (
             <div className="chips">
               <button type="button" onClick={() => copyLink(spot.x, spot.v)}>{t("mapCopyLink")}</button>
@@ -496,7 +520,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
                 <LayerList key={`${view.layer.id} ${view.region}`} title={head} t={t} world={world} name={layerName(view.layer)} region={view.region}
                   spots={inOrder((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status, world)}
                   sum={status ? tally((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status) : null}
-                  hideDone={onlyMissing && !!status} isDone={(one) => status?.(one) === "done"} row={spotRow} />
+                  hides={onlyMissing && status ? (one) => !isLeft(one, status) : null} row={spotRow} />
               )}
             </div>
           </div>
@@ -521,7 +545,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   );
 };
 
-const LayerList = ({ title, t, world, name, region, spots, sum, hideDone, isDone, row }: {
+const LayerList = ({ title, t, world, name, region, spots, sum, hides, row }: {
   title: (title: ReactNode) => ReactNode;
   t: T;
   world: World;
@@ -529,12 +553,12 @@ const LayerList = ({ title, t, world, name, region, spots, sum, hideDone, isDone
   region: number;
   spots: readonly Spot[];
   sum: Tally | null;
-  hideDone: boolean;
-  isDone: (spot: Spot) => boolean;
+  /** Left out of the list, unless that leaves nothing. */
+  hides: ((spot: Spot) => boolean) | null;
   row: (spot: Spot, place?: boolean) => ReactNode;
 }) => {
   const [most, setMost] = useState(ROWS);
-  const listed = hideDone ? spots.filter((one) => !isDone(one)) : spots;
+  const listed = hides && sum?.of ? spots.filter((one) => !hides(one)) : spots;
   return (
     <>
       {title(name)}

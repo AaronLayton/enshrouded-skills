@@ -128,5 +128,13 @@
   "layer_palette": "Palettes",
   "layer_pet": "Animals to befriend",
   "layer_chestgold": "Gold chests",
-  "layer_chestwood": "Wooden chests"
+  "layer_chestwood": "Wooden chests",
+  "mapMissingNote": "Random chests and fishing spots are left out: saves do not say which ones you have.",
+  "infoHolds": "Always here",
+  "infoRandom": "Random loot, {{count}} of these",
+  "infoMore": "{{count}} more. Click the marker for everything.",
+  "infoNeeds": "Locked: takes {{item}}",
+  "infoCarried": "An enemy here carries it.",
+  "infoFish": "Fish here, most common first",
+  "infoNear": "Close by"
 }

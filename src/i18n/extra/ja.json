@@ -128,5 +128,13 @@
   "layer_palette": "パレット",
   "layer_pet": "仲間にできる動物",
   "layer_chestgold": "金の宝箱",
-  "layer_chestwood": "木製の箱"
+  "layer_chestwood": "木製の箱",
+  "mapMissingNote": "ランダムな宝箱と釣り場は除外しています。どれを入手済みかはセーブデータに記録されません。",
+  "infoHolds": "必ずここにあるもの",
+  "infoRandom": "ランダムな戦利品（この中から{{count}}個）",
+  "infoMore": "ほか{{count}}個。マーカーをクリックするとすべて表示されます。",
+  "infoNeeds": "施錠中：{{item}}が必要",
+  "infoCarried": "ここにいる敵が持っています。",
+  "infoFish": "ここで釣れる魚（よく釣れる順）",
+  "infoNear": "この近く"
 }

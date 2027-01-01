@@ -4,7 +4,7 @@
 import type { LayerId, Layer, Region, Spot } from "./data";
 import { WORLD, YIELD_GRID, picture } from "./data";
 import { Ground, PER_ZOOM } from "./ground";
-import type { Fog, Status, Statuses } from "./progress";
+import { isLeft, type Fog, type Status, type Statuses } from "./progress";
 
 const MIN_ZOOM_SLACK = 0.9;
 const MAX_ZOOM = 24;
@@ -285,7 +285,7 @@ export class MapStage {
     const { spots, shown, onlyMissing, status, selected } = this.scene;
     for (const spot of spots) {
       if (spot === selected) continue;
-      if (!shown.has(spot.layer.id) || (onlyMissing && status?.(spot) === "done")) continue;
+      if (!shown.has(spot.layer.id) || (onlyMissing && status && !isLeft(spot, status))) continue;
       yield spot;
     }
     if (selected) yield selected;

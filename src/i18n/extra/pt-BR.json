@@ -128,5 +128,13 @@
   "layer_palette": "Paletas",
   "layer_pet": "Animais para domar",
   "layer_chestgold": "Baús de ouro",
-  "layer_chestwood": "Baús de madeira"
+  "layer_chestwood": "Baús de madeira",
+  "mapMissingNote": "Baús aleatórios e pontos de pesca ficam de fora: os saves não dizem quais você já tem.",
+  "infoHolds": "Sempre aqui",
+  "infoRandom": "Saque aleatório, {{count}} destes",
+  "infoMore": "Mais {{count}}. Clique no marcador para ver tudo.",
+  "infoNeeds": "Trancado: requer {{item}}",
+  "infoCarried": "Um inimigo daqui carrega isto.",
+  "infoFish": "Peixes daqui, os mais comuns primeiro",
+  "infoNear": "Por perto"
 }

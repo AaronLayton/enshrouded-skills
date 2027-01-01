@@ -128,5 +128,13 @@
   "layer_palette": "Paletler",
   "layer_pet": "Evcilleştirilecek hayvanlar",
   "layer_chestgold": "Altın sandıklar",
-  "layer_chestwood": "Ahşap sandıklar"
+  "layer_chestwood": "Ahşap sandıklar",
+  "mapMissingNote": "Rastgele sandıklar ve balık tutma yerleri gösterilmiyor: kayıtlar hangilerini aldığını söylemez.",
+  "infoHolds": "Her zaman burada",
+  "infoRandom": "Rastgele ganimet, bunlardan {{count}} tane",
+  "infoMore": "{{count}} tane daha. Hepsini görmek için işarete tıkla.",
+  "infoNeeds": "Kilitli: {{item}} gerekir",
+  "infoCarried": "Buradaki bir düşman taşıyor.",
+  "infoFish": "Buradaki balıklar, en yaygını önce",
+  "infoNear": "Yakında"
 }

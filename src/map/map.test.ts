@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { readMapLink } from "../ui/WorldMap";
-import { GRID, Land, WORLD, World, YIELD_GRID, readYield, type Spot } from "./data";
-import { explored, inOrder, judge, readKnowledge, readProgress, tally } from "./progress";
+import { Details, GRID, Land, WORLD, World, YIELD_GRID, closeBy, readYield, type Spot } from "./data";
+import { explored, inOrder, isLeft, judge, readKnowledge, readProgress, tally } from "./progress";
 
 const folder = join(__dirname, "../../public/map");
 const json = (name: string) => JSON.parse(readFileSync(join(folder, name), "utf8"));
@@ -76,6 +76,62 @@ describe("the map's places", () => {
   });
 });
 
+describe("what a place's card says", () => {
+  const facts = json("lore/data.json");
+  const items = JSON.parse(readFileSync(join(folder, "../items/data.json"), "utf8")).items;
+  const details = new Details(facts, json("lore/en.json"));
+  const at = (layer: string, x: number, z: number) => world.spots.find((s) => s.layer.id === layer && s.x === x && s.v === WORLD - z)!;
+  it("has the same texts in every language, and points at none that are missing", () => {
+    const size = json("lore/en.json").length;
+    for (const file of locales) {
+      const text: string[] = json(`lore/${file}`);
+      expect(text.length, file).toBe(size);
+      expect(text.findIndex((line) => !line), file).toBe(-1);
+      expect(text.some((line) => /<\/?\w+>/.test(line)), file).toBe(false);
+    }
+    for (const spot of world.spots) for (const page of details.of(spot).pages) expect(page.text, spot.name).toBeTruthy();
+  });
+  it("has the text of everything there is to read", () => {
+    for (const spot of world.at("lore")) expect(details.of(spot).pages.length, spot.name).toBeGreaterThan(0);
+  });
+  it("lists loot that exists, with chances that add up", () => {
+    const loots = facts.tables.map((_: unknown, table: number) => new Details({ ...facts, spots: { 0: { table } } }, []).of(world.spots[0]).loot!);
+    expect(loots.length).toBeGreaterThan(50);
+    for (const { draws, goods, gear, rarities } of loots) {
+      expect(draws[0]).toBeGreaterThan(0);
+      expect(draws[1]).toBeGreaterThanOrEqual(draws[0]);
+      for (const id of [...gear, ...goods.map((g: { item: number }) => g.item)]) expect(items[id], String(id)).toBeTruthy();
+      // Gear comes with the chance of each rarity, all else with its own.
+      expect(gear.length > 0).not.toBe(goods.length > 0);
+      if (goods.length) expect(goods.reduce((sum: number, g: { chance: number }) => sum + g.chance, 0)).toBeCloseTo(100, 0);
+      if (rarities.length) expect(rarities.reduce((a: number, b: number) => a + b, 0)).toBeCloseTo(100, 0);
+    }
+  });
+  it("knows how strong the bosses are", () => {
+    const level = (name: string) => details.of(world.at("boss").find((s) => s.name.startsWith(name))!).level;
+    expect([level("Vorgoth"), level("Fell Dragon")]).toEqual([48, 32]);
+    for (const spot of world.at("boss")) expect(details.of(spot).level ?? 1).toBeLessThanOrEqual(50);
+  });
+  it("tracks every special chest, and leaves the random ones open", () => {
+    const status = judge({ world: { known: Uint32Array.of(1) } })!;
+    for (const spot of world.at("gold")) expect(status(spot)).not.toBe("open");
+    for (const layer of ["chestgold", "chestsilver", "chestwood", "fish"] as const) for (const spot of world.at(layer)) expect(status(spot)).toBe("open");
+    // Five pieces that lie nowhere else, so knowing them is knowing the chest.
+    const chest = at("gold", 312, 9557);
+    expect(chest.items.length).toBe(5);
+    expect(judge({ character: { known: Uint32Array.from(chest.done) } })!(chest)).toBe("done");
+  });
+  it("finds what is close by, the nearest first", () => {
+    const near = closeBy(world.spots, at("gear", 2811, 1836));
+    expect(near.length).toBeGreaterThan(0);
+    expect(near.map((n) => n.far)).toEqual(near.map((n) => n.far).sort((a, b) => a - b));
+    expect(near.every(({ far, spot }) => far <= 120 && spot.layer.group !== "loot")).toBe(true);
+  });
+  it("has nothing to add for an altar somebody built", () => {
+    expect(details.of({ ...world.spots[0], id: world.spots.length + 3 })).toMatchObject({ pages: [], fish: [], carried: false, loot: undefined });
+  });
+});
+
 describe("links to a spot", () => {
   const read = (query: string) => readMapLink(new URLSearchParams(query));
   it("reads metres, zoom and a waypoint", () => {
@@ -124,6 +180,9 @@ describe("progress from saves", () => {
     const status = judge({ character: { known: Uint32Array.of(1) }, world: { known: Uint32Array.of(2, 3) } })!;
     expect(list.map(status)).toEqual(["done", "found", "missing", "open", "done", "found"]);
     expect(tally(list, status)).toEqual({ have: 2, of: 5 });
+    const places = list.map((one, i) => ({ ...one, layer: { id: i === 3 ? "chestwood" : "lore" } }) as unknown as Spot);
+    expect(places.map((one) => isLeft(one, status))).toEqual([false, true, true, false, false, true]);
+    expect(isLeft({ ...places[3], layer: { id: "altar" } } as Spot, status)).toBe(true);
     expect(inOrder(list, status, world).map(status)).toEqual(["missing", "found", "found", "open", "done", "done"]);
   });
 });

@@ -183,6 +183,78 @@ export const useWorld = (locale: string, onError: () => void): World | null => {
   return world;
 };
 
+// ---- what a place's card says
+
+type Table = { n: [min: number, max: number]; r?: number[]; gear?: number[]; goods?: [item: number, chance: number, min: number, max: number][] };
+type Facts = { level?: number; table?: number; lock?: [item: number, amount: number]; amounts?: Record<string, number>; read?: [book: number, title: number, text: number][]; fish?: number[]; carried?: 1 };
+type DetailsData = { about: Partial<Record<LayerId, number[]>>; spots: Record<string, Facts>; items: number[]; tables: Table[] };
+
+export type Page = { book: string; title: string; text: string };
+export type Loot = {
+  /** How many things it draws. */
+  draws: [min: number, max: number];
+  /** The chance of each rarity in percent, the plainest first. */
+  rarities: number[];
+  gear: number[];
+  goods: { item: number; chance: number; min: number; max: number }[];
+};
+export type Detail = {
+  level?: number;
+  /** An enemy has it, so it takes a fight. */
+  carried: boolean;
+  /** What opens it, and how many of those. */
+  lock?: { item: number; amount: number };
+  loot?: Loot;
+  amount: (item: number) => number;
+  fish: number[];
+  pages: Page[];
+  /** What the game says about all of these. */
+  about: string[];
+};
+export class Details {
+  constructor(private data: DetailsData, private text: string[]) {}
+  of = ({ id, layer }: Spot): Detail => {
+    const { level, table, lock, amounts, read = [], fish = [], carried } = this.data.spots[id] ?? {};
+    const { items, tables, about } = this.data;
+    const loot = table === undefined ? undefined : tables[table];
+    return {
+      level,
+      carried: !!carried,
+      lock: lock && { item: lock[0], amount: lock[1] },
+      loot: loot && { draws: loot.n, rarities: loot.r ?? [], gear: (loot.gear ?? []).map((i) => items[i]), goods: (loot.goods ?? []).map(([i, chance, min, max]) => ({ item: items[i], chance, min, max })) },
+      amount: (item) => amounts?.[item] ?? 1,
+      fish: fish.map((i) => items[i]),
+      pages: read.map(([book, title, text]) => ({ book: this.text[book] ?? "", title: this.text[title] ?? "", text: this.text[text] ?? "" })),
+      about: (about[layer.id] ?? []).map((i) => this.text[i]),
+    };
+  };
+}
+export const loadDetails = async (locale: string): Promise<Details> => {
+  const [data, text] = await Promise.all([json<DetailsData>("lore/data.json"), json<string[]>(`lore/${locale}.json`)]);
+  return new Details(data, text);
+};
+/** Once there is a map to look at. */
+export const useDetails = (locale: string, wanted: boolean, onError: () => void): Details | null => {
+  const [details, setDetails] = useState<Details | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    loadDetails(locale)
+      .then((loaded) => current && setDetails(loaded))
+      .catch(() => current && onError());
+    return () => void (current = false);
+  }, [locale, wanted]);
+  return details;
+};
+
+/** What is worth finding around a place, the nearest first. */
+export const closeBy = (spots: readonly Spot[], { id, x, v, y }: Spot, reach = 120): { spot: Spot; far: number }[] =>
+  spots
+    .filter((one) => one.id !== id && (one.layer.group === "find" || one.layer.id === "root" || one.layer.id === "shrine") && Math.abs(one.x - x) < reach && Math.abs(one.v - v) < reach)
+    .map((spot) => ({ spot, far: Math.hypot(spot.x - x, spot.v - v, spot.y - y) }))
+    .filter(({ far }) => far <= reach)
+    .sort((a, b) => a.far - b.far);
+
 /** Everything that can be gathered in the open, and how much of it there is. */
 export const loadGathered = () => json<Record<string, number>>("res.json");
 

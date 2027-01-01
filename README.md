@@ -15,8 +15,9 @@ The skill tree, character screens and world map from [Enshrouded](https://enshro
 - The whole tree in WebGL2, drawn from the game's own textures and its own layout settings: pulsing links, class-coloured glows, parallax clouds, class names that fade with the direction you look, and the opening, zoom and card behaviour measured from a 1440p recording.
 - Plans by the game's rules: point costs, connections, levels, and the points your player level and explored biomes give you.
 - Plans gear on the game's Character and Backpack screens: every item in the game with its own picture, card, rarity, level and enhancements, and a figure that wears the armour. Search by name, skill or stat, see what it all adds up to, or have it fill in the best set for damage, survival or both, from every item or only the ones you own.
-- The whole world map, drawn the way the game draws it, with nothing hidden: about 4,650 places in 36 kinds (altars, spires, roots, vaults, dungeons, bosses, craftspeople, lore, chests and more) and where every plant and loose resource can be gathered. Filter, search, list by region, drop a waypoint and share a link to a spot.
+- The whole world map, drawn the way the game draws it, with nothing hidden: about 4,700 places in 36 kinds (altars, spires, roots, vaults, dungeons, bosses, craftspeople, lore, chests and more) and where every plant and loose resource can be gathered. Filter, search, list by region, drop a waypoint and share a link to a spot.
 - Shows how far you have got: load your character's and your world's save, and the map shades what you have not uncovered, ticks what is done, and lists what is left in each region.
+- Point at a marker to see what is there, in the game's black item card: the gear itself, what a chest always holds and what it can draw with the chances, a boss's level and loot, the full text of every lore note, which fish bite, and what else is close by.
 - Loads your own character from its save file: face, hair, skills, level, what it wears and everything in its bags. The file is read in your browser and goes nowhere else. Gear can then be picked from what you own.
 - Keeps builds in your browser, and shares them as links that carry skills, gear, weapons, spells and a name.
 - Worn gear that raises a skill shows on the tree with the game's green badge and "+1".
@@ -39,7 +40,7 @@ The skill tree, character screens and world map from [Enshrouded](https://enshro
 
 Open Character and choose **Load my save**, or drop the file anywhere on the page. With Steam on Windows it is normally `C:\Program Files (x86)\Steam\userdata\<your number>\1203620\remote\character0.ksd` (`character1`, `character2`… for more characters). 
 
-The world's save, `world0.ksd`, is in the same folder. On the map, load both together: the character's knows which land is uncovered and what was found, the world's knows its altars, its Flame level, and which bosses, roots, vaults and special chests are done. The game does not record most ordinary chests or about 60 of the points of interest, so those are shown without a tick. What is inside your own storage chests is not read.
+The world's save, `world0.ksd`, is in the same folder. On the map, load both together: the character's knows which land is uncovered and what was found, the world's knows its altars, its Flame level, and which bosses, roots, vaults and special chests are done. A chest with something that lies nowhere else counts as done once you have that item. The game does not record the other chests, the fishing spots or about 60 of the points of interest, so those are shown without a tick, and "Show only what I have not got yet" leaves them out. What is inside your own storage chests is not read.
 
 ## Links
 
@@ -86,6 +87,8 @@ After a game update, `src/core` needs the new data and the four tools a fresh se
 Positions, names, pictures, item numbers and skill rules come from the game's files. These parts are worked out or judged by eye:
 
 - The best-set planner is an estimate. The game does not publish how damage and armour meet, and effects that only sometimes apply count for a fifth.
+- What chests can hold, and the chances, follow from the weights in the game's files. One kind of chest was compared with a published table and matched. For gear only the chance of each rarity is shown.
+- Telling a chest is done by the item in it was compared with chests the game does record, and agreed for about 19 in 20.
 - How fast the shroud drifts on the map, and how contour lines thin out from afar.
 - The figure's pose and lighting. Both body types share one set of body models.
 - Ore veins are part of the terrain itself and are not on the map.

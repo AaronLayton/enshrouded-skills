@@ -128,5 +128,13 @@
   "layer_palette": "调色板",
   "layer_pet": "可驯服的动物",
   "layer_chestgold": "金箱子",
-  "layer_chestwood": "木箱子"
+  "layer_chestwood": "木箱子",
+  "mapMissingNote": "不显示随机宝箱和钓鱼点：存档不会记录你已经拿过哪些。",
+  "infoHolds": "必定在此",
+  "infoRandom": "随机战利品，以下之中的 {{count}} 件",
+  "infoMore": "还有 {{count}} 件。点击标记可查看全部。",
+  "infoNeeds": "已上锁：需要{{item}}",
+  "infoCarried": "由此处的一名敌人携带。",
+  "infoFish": "此处的鱼，最常见的在前",
+  "infoNear": "附近"
 }

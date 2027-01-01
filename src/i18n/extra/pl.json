@@ -128,5 +128,13 @@
   "layer_palette": "Palety",
   "layer_pet": "Zwierzęta do oswojenia",
   "layer_chestgold": "Złote skrzynie",
-  "layer_chestwood": "Drewniane skrzynie"
+  "layer_chestwood": "Drewniane skrzynie",
+  "mapMissingNote": "Losowe skrzynie i łowiska są pominięte: zapisy nie mówią, które już masz.",
+  "infoHolds": "Zawsze tutaj",
+  "infoRandom": "Losowy łup, {{count}} z poniższych",
+  "infoMore": "Jeszcze {{count}}. Kliknij znacznik, aby zobaczyć wszystko.",
+  "infoNeeds": "Zamknięte: wymaga {{item}}",
+  "infoCarried": "Ma to przy sobie tutejszy wróg.",
+  "infoFish": "Tutejsze ryby, od najczęstszych",
+  "infoNear": "W pobliżu"
 }

@@ -132,6 +132,12 @@ export const judge = (progress: Progress): Statuses | null => {
   };
 };
 
+/** What is left to get. What no save tells about would only be in the way; the altars stay, to travel by. */
+export const isLeft = (spot: Spot, status: Statuses): boolean => {
+  const s = status(spot);
+  return s === "missing" || s === "found" || spot.layer.id === "altar";
+};
+
 export type Tally = { have: number; of: number };
 export const tally = (spots: readonly Spot[], status: Statuses): Tally => {
   const count = { have: 0, of: 0 };

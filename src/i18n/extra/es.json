@@ -128,5 +128,13 @@
   "layer_palette": "Paletas",
   "layer_pet": "Animales que domar",
   "layer_chestgold": "Cofres de oro",
-  "layer_chestwood": "Cofres de madera"
+  "layer_chestwood": "Cofres de madera",
+  "mapMissingNote": "Los cofres aleatorios y los lugares de pesca no aparecen: las partidas no indican cuáles tienes.",
+  "infoHolds": "Siempre aquí",
+  "infoRandom": "Botín aleatorio, {{count}} de estos",
+  "infoMore": "{{count}} más. Haz clic en el marcador para verlo todo.",
+  "infoNeeds": "Cerrado: requiere {{item}}",
+  "infoCarried": "Lo lleva un enemigo de este lugar.",
+  "infoFish": "Peces de aquí, primero los más comunes",
+  "infoNear": "Cerca de aquí"
 }
