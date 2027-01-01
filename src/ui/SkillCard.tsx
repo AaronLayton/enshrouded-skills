@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { SkillNodes, getSkillText } from "../core";
 import type { NodeState } from "../render/config";
 import { nodeById } from "../render/scene";
@@ -55,6 +55,26 @@ export const SkillCard = ({ id, level, state, locale, available, t, open = false
   const unlocked = state === "activated";
   const maxed = level >= node.maxLevel;
   const canUnlock = state !== "outofreach" && !maxed;
+
+  // Space buys from an opened card too, whatever has the focus. It never falls
+  // through to a focused button: the press after the last level would refund.
+  const act = useRef({ canUnlock, onUnlock });
+  act.current = { canUnlock, onUnlock };
+  useEffect(() => {
+    if (!open) return;
+    const press = (e: KeyboardEvent) => {
+      if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      if (e.type === "keydown" && !e.repeat && act.current.canUnlock) act.current.onUnlock?.();
+    };
+    addEventListener("keydown", press, true);
+    addEventListener("keyup", press, true);
+    return () => {
+      removeEventListener("keydown", press, true);
+      removeEventListener("keyup", press, true);
+    };
+  }, [open]);
+
   return (
     <div className={`card ${open ? "card-open" : "card-tip"}`} style={{ "--status": STATUS[node.cls] } as CSSProperties}>
       <CardArt cls={node.cls} unlocked={unlocked} outlined={open} />
@@ -92,8 +112,9 @@ export const SkillCard = ({ id, level, state, locale, available, t, open = false
             {open ? (
               <>
                 {!maxed && (
-                  <button type="button" className="game-button" disabled={!canUnlock} onClick={onUnlock} autoFocus>
+                  <button type="button" className="game-button" disabled={!canUnlock} aria-keyshortcuts="Space" onClick={onUnlock} autoFocus>
                     {t("unlock")}
+                    {canUnlock && <Key>SPACE</Key>}
                   </button>
                 )}
                 {unlocked && (

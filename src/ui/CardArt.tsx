@@ -7,7 +7,7 @@ type Rgb = readonly [number, number, number];
 type Palette = { body: Rgb; header: Rgb; light: Rgb; locked: Rgb; edge: Rgb };
 export const PALETTES: Record<NodeClass, Palette> = {
   Ranger: { body: [10, 18, 4], header: [23, 59, 2], light: [62, 124, 25], locked: [46, 55, 38], edge: [190, 255, 150] },
-  Mage: { body: [6, 11, 19], header: [1, 30, 59], light: [29, 76, 123], locked: [38, 47, 57], edge: [140, 205, 255] },
+  Mage: { body: [6, 11, 19], header: [1, 30, 59], light: [29, 76, 123], locked: [44, 53, 63], edge: [188, 234, 255] },
   Warrior: { body: [19, 6, 7], header: [60, 7, 9], light: [126, 30, 30], locked: [56, 40, 39], edge: [255, 140, 130] },
   Neutral: { body: [18, 14, 6], header: [58, 39, 4], light: [122, 88, 28], locked: [56, 51, 40], edge: [255, 214, 120] },
 };
@@ -102,12 +102,14 @@ export const CardArt = ({ cls, unlocked, outlined }: Props) => {
       const l = line.getContext("2d")! as unknown as CanvasRenderingContext2D;
       nineSlice(l, outline, w, h, 51, corner);
       l.globalCompositeOperation = "source-in";
-      l.fillStyle = css(outlined ? palette.edge : palette.light);
+      // The outline is dimmer until the skill is unlocked.
+      const [er, eg, eb] = palette.edge.map((c) => Math.round(unlocked ? c : c * 0.83));
+      l.fillStyle = css(outlined ? [er, eg, eb] : palette.light);
       l.fillRect(0, 0, w, h);
       if (outlined) {
         ctx.save();
-        ctx.filter = `blur(${4 * unit}px)`;
-        ctx.globalAlpha = 0.6;
+        ctx.filter = `blur(${3 * unit}px)`;
+        ctx.globalAlpha = 0.45;
         ctx.drawImage(line, 0, 0);
         ctx.restore();
       }

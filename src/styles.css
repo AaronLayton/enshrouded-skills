@@ -159,18 +159,18 @@ b { font-weight: 700; }
 .card-status.is-outofreach i { color: #ef4b55; }
 .icon { display: block; width: 100%; height: 100%; background: currentColor; }
 .icon-checkmark { background: #8dff72; mask: url("/game/checkmark.webp") center / 118% no-repeat; }
-.icon-locked { mask: url("/game/locked.webp") center / 105% no-repeat; }
+.icon-locked { translate: calc(5 * var(--px)) 0; mask: url("/game/locked.webp") center / 105% no-repeat; }
 .card-body { padding: calc(36 * var(--px)) calc(46 * var(--px)) calc(30 * var(--px)); line-height: calc(45 * var(--px)); }
 .card-open .card-body { padding-right: calc(64 * var(--px)); }
 .card-body > p + p:not(.per-level) { margin-top: calc(45 * var(--px)); }
 .card-body em { font-style: italic; }
 .card footer { padding: 0 calc(46 * var(--px)) calc(34 * var(--px)); margin-top: calc(-14 * var(--px)); }
-.card hr { height: calc(9 * var(--px)); margin: 0 0 calc(10 * var(--px)); border: 0; background: url("/game/separator_line_horizontal.webp") center / 100% 100%; opacity: 0.85; }
+.card hr { height: calc(9 * var(--px)); margin: 0 0 calc(10 * var(--px)); border: 0; background: url("/game/separator_line_horizontal.webp") center / 118% 100%; }
 .card footer > div { display: flex; align-items: center; gap: calc(28 * var(--px)); min-height: calc(66 * var(--px)); }
 .hint.is-off { color: #7d7f76; }
-.cost { margin-left: auto; display: inline-flex; align-items: center; gap: 0.22em; white-space: pre; }
-.cost .medallion { width: calc(54 * var(--px)); height: calc(60 * var(--px)); object-fit: contain; margin-right: calc(6 * var(--px)); }
-.cost .enough { color: #7ee86a; }
+.cost { margin-left: auto; display: inline-flex; align-items: center; white-space: pre; }
+.cost .medallion { width: calc(54 * var(--px)); height: calc(60 * var(--px)); object-fit: contain; margin-right: calc(11 * var(--px)); }
+.cost .enough { color: #7ee86a; text-shadow: 0 0 calc(7 * var(--px)) rgb(70 200 50 / 0.7); }
 .cost .short { color: #ff6a66; }
 .tip { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; animation: tip 0.09s linear; }
 @keyframes tip { from { opacity: 0; } }
@@ -185,7 +185,7 @@ b { font-weight: 700; }
   color: #ffe9b4;
   font-weight: 700;
   font-size: calc(30 * var(--px));
-  border-image: url("/game/fancy_button_simple_standalone.webp") 48% 25% fill / calc(42 * var(--px)) calc(62 * var(--px)) / calc(11 * var(--px)) calc(6 * var(--px));
+  border-image: url("/game/fancy_button_simple_standalone.webp") 48% 25% fill / calc(42 * var(--px)) calc(62 * var(--px)) / calc(14 * var(--px)) calc(12 * var(--px));
   filter: brightness(1.1);
 }
 .game-button::before {
@@ -193,13 +193,14 @@ b { font-weight: 700; }
   position: absolute;
   z-index: -1;
   inset: 0;
-  border-image: url("/game/fancy_button_simple_backglow_standalone.webp") 48% 25% fill / calc(42 * var(--px)) calc(62 * var(--px)) / calc(14 * var(--px)) calc(9 * var(--px));
+  border-image: url("/game/fancy_button_simple_backglow_standalone.webp") 48% 25% fill / calc(42 * var(--px)) calc(62 * var(--px)) / calc(17 * var(--px)) calc(15 * var(--px));
   filter: sepia(1) saturate(4) blur(calc(4 * var(--px)));
   opacity: 0;
   transition: opacity 0.12s;
 }
 .game-button:hover:enabled::before, .game-button:focus-visible::before { opacity: 0.55; }
 .game-button:hover:enabled { filter: brightness(1.35); }
+.game-button .key { padding-inline: calc(4 * var(--px)); font-size: calc(21 * var(--px)); position: absolute; top: calc(-4 * var(--px)); right: calc(-3 * var(--px)); min-width: calc(71 * var(--px)); }
 .game-button:active:enabled { translate: 0 calc(2 * var(--px)); }
 .game-button:disabled { color: #857a58; filter: brightness(0.72) saturate(0.7); }
 

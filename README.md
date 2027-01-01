@@ -16,7 +16,7 @@ The skill tree from [Enshrouded](https://enshrouded.com), rebuilt for the browse
 | Input | Action |
 | --- | --- |
 | Click | Open a skill |
-| Space | Unlock the skill under the pointer |
+| Space | Unlock the skill under the pointer, or the one that is open |
 | Right-click or Delete | Refund it |
 | Drag, wheel, pinch | Move and zoom |
 | Arrow keys, Enter | Move between skills, open one |
