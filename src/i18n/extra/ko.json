@@ -136,5 +136,6 @@
   "infoNeeds": "잠김: {{item}} 필요",
   "infoCarried": "이곳의 적이 가지고 있습니다.",
   "infoFish": "이곳의 물고기, 흔한 순서",
-  "infoNear": "근처"
+  "infoNear": "근처",
+  "mapIsolate": "종류를 마우스 오른쪽 버튼으로 클릭하면 그것만 표시됩니다. 다시 클릭하면 나머지도 돌아옵니다."
 }

@@ -182,6 +182,8 @@ describe("progress from saves", () => {
     expect(tally(list, status)).toEqual({ have: 2, of: 5 });
     const places = list.map((one, i) => ({ ...one, layer: { id: i === 3 ? "chestwood" : "lore" } }) as unknown as Spot);
     expect(places.map((one) => isLeft(one, status))).toEqual([false, true, true, false, false, true]);
+    // Looked at by itself, a kind hides only what is done.
+    expect(places.map((one) => isLeft(one, status, true))).toEqual([false, true, true, true, false, true]);
     expect(isLeft({ ...places[3], layer: { id: "altar" } } as Spot, status)).toBe(true);
     expect(inOrder(list, status, world).map(status)).toEqual(["missing", "found", "found", "open", "done", "done"]);
   });

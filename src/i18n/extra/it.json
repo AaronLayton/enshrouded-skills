@@ -136,5 +136,6 @@
   "infoNeeds": "Chiuso: serve {{item}}",
   "infoCarried": "Lo porta un nemico di questo luogo.",
   "infoFish": "Pesci di qui, prima i più comuni",
-  "infoNear": "Nelle vicinanze"
+  "infoNear": "Nelle vicinanze",
+  "mapIsolate": "Clic destro su un tipo per vedere solo quello. Di nuovo per far tornare gli altri."
 }

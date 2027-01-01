@@ -136,5 +136,6 @@
   "infoNeeds": "已上鎖：需要{{item}}",
   "infoCarried": "由此處的一名敵人攜帶。",
   "infoFish": "此處的魚，最常見的在前",
-  "infoNear": "附近"
+  "infoNear": "附近",
+  "mapIsolate": "右鍵點擊某一類可只顯示該類，再次右鍵點擊可恢復其他類。"
 }

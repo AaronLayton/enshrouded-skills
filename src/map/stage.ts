@@ -285,7 +285,7 @@ export class MapStage {
     const { spots, shown, onlyMissing, status, selected } = this.scene;
     for (const spot of spots) {
       if (spot === selected) continue;
-      if (!shown.has(spot.layer.id) || (onlyMissing && status && !isLeft(spot, status))) continue;
+      if (!shown.has(spot.layer.id) || (onlyMissing && status && !isLeft(spot, status, shown.size === 1))) continue;
       yield spot;
     }
     if (selected) yield selected;

@@ -32,6 +32,7 @@ The skill tree, character screens and world map from [Enshrouded](https://enshro
 | Drag, wheel, pinch | Move and zoom |
 | Arrow keys, Enter | Move between skills, open one |
 | M / N / B / H | Map, character, backpack, skills |
+| On the map, right click a kind in the list | Show only that kind, and again to go back |
 | On the map: 1 / 2 / C | People & places, markers, recenter |
 | F / T / C / R / P | Search, whole tree, share, reset, settings |
 | Esc | Back; on the tree, closes it (H reopens) |

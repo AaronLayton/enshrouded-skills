@@ -136,5 +136,6 @@
   "infoNeeds": "Trancado: requer {{item}}",
   "infoCarried": "Um inimigo daqui carrega isto.",
   "infoFish": "Peixes daqui, os mais comuns primeiro",
-  "infoNear": "Por perto"
+  "infoNear": "Por perto",
+  "mapIsolate": "Clique com o botão direito em um tipo para ver só ele. De novo para trazer os outros de volta."
 }

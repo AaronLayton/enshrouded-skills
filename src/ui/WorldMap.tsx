@@ -131,6 +131,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
 
   const shownSet = useMemo(() => new Set((world?.layers ?? []).map((layer) => layer.id).filter((id) => !hidden.includes(id))), [world, hidden]);
   const show = (ids: readonly LayerId[]) => change({ hidden: world!.layers.map((layer) => layer.id).filter((id) => !ids.includes(id)) });
+  const beforeAlone = useRef<LayerId[] | null>(null);
   const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
   const scene: Scene = useMemo(
     () => ({ spots: world ? [...world.spots, ...altars].sort((a, b) => depth(a) - depth(b)) : [], regions: world ? [...world.regions, ...(world.halls ? [{ id: 0, ...world.halls }] : [])] : [], shown: shownSet, onlyMissing: onlyMissing && !!status, status, selected, waypoint, fog, cover: COVERS[cover], flame, yields: crop?.cells ?? null, inset }),
@@ -313,15 +314,25 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     change({ hidden: shownSet.has(layer.id) ? [...hidden, layer.id] : hidden.filter((id) => id !== layer.id) });
     if (selected?.layer.id === layer.id) setSelected(null);
   };
+  // Shows one kind by itself, and a second time everything that was there before.
+  const isolate = (layer: Layer) => {
+    void play("select");
+    if (shownSet.size === 1 && shownSet.has(layer.id)) change({ hidden: beforeAlone.current ?? [] });
+    else {
+      if (shownSet.size > 1) beforeAlone.current = hidden;
+      show([layer.id]);
+      if (selected && selected.layer.id !== layer.id) setSelected(null);
+    }
+  };
   const count = ({ have, of }: Tally, all: number) =>
     of ? <b data-full={have === of || undefined}>{have}<small>/{of}</small></b> : <b>{all.toLocaleString(locale)}</b>;
   const layerRow = (layer: Layer, region = 0) => {
     const spots = (byLayer.get(layer.id) ?? []).filter((one) => !region || one.region === region);
     if (!spots.length) return null;
     const sum = region ? (status ? tally(spots, status) : null) : tallies?.get(layer.id);
-    const left = !onlyMissing || !status || spots.some((one) => isLeft(one, status));
+    const left = !onlyMissing || !status || spots.some((one) => isLeft(one, status, shownSet.size === 1 && shownSet.has(layer.id)));
     return (
-      <li key={layer.id} data-off={!shownSet.has(layer.id) || !left || undefined}>
+      <li key={layer.id} data-off={!shownSet.has(layer.id) || !left || undefined} onContextMenu={(e) => { e.preventDefault(); isolate(layer); }}>
         <button type="button" className="layer" aria-pressed={shownSet.has(layer.id)} onClick={() => toggle(layer)}>
           <Mark layer={layer} />
           <span>{layerName(layer)}</span>
@@ -428,6 +439,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
               <button type="button" className="text-button" onClick={() => show([])}>{t("mapHideAll")}</button>
               <button type="button" className="text-button" onClick={() => show(MAIN)}>{t("mapDefault")}</button>
             </div>
+            <p className="quiet for-mouse layer-hint"><img src="/game/mouse_hint_rmb.webp" alt="" /> {t("mapIsolate")}</p>
             {GROUPS.map((group) => (
               <div key={group} className="layer-group">
                 <h3>{t(`group_${group}`)}</h3>
@@ -520,7 +532,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
                 <LayerList key={`${view.layer.id} ${view.region}`} title={head} t={t} world={world} name={layerName(view.layer)} region={view.region}
                   spots={inOrder((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status, world)}
                   sum={status ? tally((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status) : null}
-                  hides={onlyMissing && status ? (one) => !isLeft(one, status) : null} row={spotRow} />
+                  hides={onlyMissing && status ? (one) => !isLeft(one, status, shownSet.size === 1) : null} row={spotRow} />
               )}
             </div>
           </div>

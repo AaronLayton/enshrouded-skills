@@ -136,5 +136,6 @@
   "infoNeeds": "Locked: takes {{item}}",
   "infoCarried": "An enemy here carries it.",
   "infoFish": "Fish here, most common first",
-  "infoNear": "Close by"
+  "infoNear": "Close by",
+  "mapIsolate": "Right-click a kind to see only that. Again brings the others back."
 }

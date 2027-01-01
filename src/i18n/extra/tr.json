@@ -136,5 +136,6 @@
   "infoNeeds": "Kilitli: {{item}} gerekir",
   "infoCarried": "Buradaki bir düşman taşıyor.",
   "infoFish": "Buradaki balıklar, en yaygını önce",
-  "infoNear": "Yakında"
+  "infoNear": "Yakında",
+  "mapIsolate": "Yalnızca onu görmek için bir türe sağ tıkla. Diğerlerini geri getirmek için tekrar sağ tıkla."
 }

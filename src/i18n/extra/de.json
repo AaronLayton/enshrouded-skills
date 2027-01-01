@@ -136,5 +136,6 @@
   "infoNeeds": "Verschlossen: braucht {{item}}",
   "infoCarried": "Ein Gegner hier trägt es bei sich.",
   "infoFish": "Fische hier, häufigste zuerst",
-  "infoNear": "In der Nähe"
+  "infoNear": "In der Nähe",
+  "mapIsolate": "Rechtsklick auf eine Art zeigt nur diese. Noch einmal, und die anderen sind wieder da."
 }

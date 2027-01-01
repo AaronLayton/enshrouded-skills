@@ -507,6 +507,8 @@ meter::-moz-meter-bar { background: linear-gradient(#ffe6a0, #d9a441); }
 .regions b { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
 .regions meter { width: 100%; height: calc(10 * var(--px)); }
 .layer-tools { display: flex; flex-wrap: wrap; gap: calc(8 * var(--px)) calc(26 * var(--px)); font-size: calc(27 * var(--px)); }
+.layer-hint { margin-top: calc(10 * var(--px)); }
+.layer-hint img { display: inline-block; height: 1.15em; vertical-align: -0.2em; }
 .layer-group { display: grid; gap: calc(8 * var(--px)); width: 100%; margin-top: calc(10 * var(--px)); }
 .layers { width: 100%; }
 .layers li { display: flex; align-items: center; }
