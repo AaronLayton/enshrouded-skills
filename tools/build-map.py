@@ -6,8 +6,9 @@
 SceneEntityChunkResource, TemplateResource, MapMarkerRegistryResource,
 NpcCollection, DefaultInventoryResource, ItemInfo, SceneRandomLootResource,
 LootableItemsResource, DefaultLootLabelCollectionResource,
-FishSpawnTableResource and JournalRegistryResource; loca/<lang> (the game's
-text files); map/<part>.raw with map/meta.json and biome.raw (the textures of
+FishSpawnTableResource, JournalRegistryResource, ActorSequenceResource and
+TerraformingEfficiencyRegistryResource; loca/<lang> (the game's text files);
+vox/L5_<i> (the tiles of VoxelWorldResource with voxels of a metre); map/<part>.raw with map/meta.json and biome.raw (the textures of
 UiMapResource and the biome map); and art/*.png (decoded marker textures).
 Writes public/map/*.
 
@@ -25,8 +26,17 @@ Facts this relies on, all checked against a save and real screenshots:
   Next to that a chest keeps what its DefaultInventory says, each thing with a
   chance of its own.
 - An item that lies in one place only is known to a save under its own id.
+- An enemy turns into what it leaves behind in its death sequence, which picks
+  the inventory by the enemy's tags.
+- A spawn point brings out between its least and its most, each drawn by weight.
+  Some draw by groups, which have limits of their own; how those add up to the
+  whole is not in the files, so the middle of each limit is taken.
+- The ground is stored in columns of 8 x 8 voxels, x first and then z. Each ends
+  with the materials in it, a few bytes at a time and never the same one twice
+  in a row. Before those come heights that can look the same, so an ore counts
+  only after materials that are common around there.
 """
-import collections, glob, hashlib, io, json, os, pickle, re, struct, sys, uuid
+import collections, functools, glob, hashlib, io, json, os, pickle, re, struct, sys, uuid
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import numpy as np
@@ -188,6 +198,8 @@ LAYERS = {
     "mine": ("place", "mapmarker_mine"), "cave": ("place", "mapmarker_cave"), "area": ("place", None), "quest": ("place", "mapmarker_investigation"),
     "boss": ("find", "icon_combat", "Red"), "npc": ("find", "journal_bases_npcs", "Green"), "folk": ("find", "journal_bases_npcs", "White"), "lore": ("find", "journal_icons_misc", "White"), "gear": ("find", "journal_icons_blacksmith", "Yellow"),
     "gold": ("find", "icon_chest", "Purple"), "collect": ("find", "icon_loot", "Turquoise"), "palette": ("find", "journal_icons_barber", "Blue"), "pet": ("find", "journal_bases_animals", "Green"),
+    "fell": ("foes", "icon_combat", "Turquoise"), "scavenger": ("foes", "icon_combat", "Yellow"), "vukah": ("foes", "icon_combat", "Green"), "drak": ("foes", "icon_combat", "Blue"), "hollow": ("foes", "icon_combat", "White"), "ancient": ("foes", "icon_combat", "Black"), "wildlife": ("foes", "icon_wildlife", "Green"),
+    "respawn": ("way", "journal_bases_beds", "White"), "updraft": ("way", "icon_glider", "Blue"), "jump": ("way", "icon_plants", "Green"), "grapple": ("way", "icon_goal", "Yellow"), "well": ("way", "icon_water", "Blue"), "fire": ("way", "journal_icons_flame", "Red"), "puzzle": ("way", "journal_icons_ancientResearcher", "Purple"),
     "chestgold": ("loot", "icon_chest", "Yellow"), "chestsilver": ("loot", "icon_chest", "White"), "chestwood": ("loot", "icon_chest", "Black"), "fish": ("loot", "journal_icons_fisher", "Blue"),
 }
 MUTED = {"nighttemple": "nightTemple", "special_enemy_camp": "enemycamp"}
@@ -203,7 +215,13 @@ BY_ICON = {"tower": "spire", "nighttemple": "night", "obelisk": "obelisk", "shro
 # What the game calls a layer, where it has a word for it.
 CALLED = {"altar": "Flame Altar", "folk": "Villagers", "spire": "Ancient Spire", "shrine": "Flame Shrine", "sanctum": "Flame Sanctum", "night": "Night Sanctum", "obelisk": "Ancient Obelisk", "forge": "Gem Forge",
           "root": "Shroud Root", "halls": "Hollow Halls", "vault": "Ancient Vault", "dungeon": "Dungeon", "lair": "Shroud Lair", "farm": "Farm", "mine": "Mine", "cave": "Cave",
-          "npc": "Craftspeople", "lore": "Lore", "collect": "Collectibles", "chestsilver": "Silver Chest", "fish": "Fishing"}
+          "npc": "Craftspeople", "lore": "Lore", "collect": "Collectibles", "chestsilver": "Silver Chest", "fish": "Fishing",
+          "fell": "Fell", "scavenger": "Scavengers", "vukah": "Vukah", "drak": "Drak", "hollow": "Hollow", "ancient": "Ancients", "wildlife": "Wildlife",
+          "respawn": "Respawn", "updraft": "Updraft", "well": "Water Well", "fire": "Campfire", "puzzle": "Puzzle"}
+# Whose side an enemy is on, by what the game's files call it.
+SIDES = [("scavenger", "Scavenger"), ("vukah", "Vukah"), ("drak", "Lizard|Drak"), ("hollow", "Skeleton"), ("ancient", "Ancient"), ("fell", "Fog|Spitter|Mushroom|Jelly"), ("wildlife", "Wild|Animal|Bug_|Critter|Vulture|Cyclops_Natural")]
+WAYS = [("respawn", "Prop_OpenWorld_SavePoint|Teleport.*SavePoint"), ("updraft", "Upstream_Zone_0"), ("jump", "Zone_ThrowIntoAir_JumpPad"), ("grapple", "Hookshot_Target"),
+        ("well", "Prop_NPC_Water_Well|Desertprops_Well|WaterDispenser"), ("fire", "Campfire02_Range|Camp_Bonfire"), ("puzzle", "Puzzle_Solved_Notifier")]
 WORDS = {"people": "People & Places", "filter": "Filter Mapmarker", "recenter": "Recenter", "completed": "Completed", "resources": "Resources", "flame": "Flame", "level": "Level", "search": "Search", "shroud": "Shroud", "altars": "Active Altars"}
 
 def clean(text):
@@ -220,6 +238,13 @@ class World:
             self.item_names[item["itemId"]["value"]] = text_id(item["name"]) if item["name"] else 0
         self.stock = {os.path.basename(f).split("_")[0]: read(f) for f in files("DefaultInventoryResource")}
         self.drops_of = {}
+        # What happens when something dies, as far as it leaves anything.
+        self.deaths = {}
+        for f in files("ActorSequenceResource"):
+            d = read(f)
+            events = [v["$value"] for part in d["subSequences"] for v in part["events"] if v["$type"].split("::")[-1] in ("TransformToLootEvent", "SpawnEntityEvent")]
+            if events:
+                self.deaths[d["$guid"]] = events
 
     def drops(self, guid, depth=0):
         """The items picking, felling or hunting one of these gives."""
@@ -279,7 +304,7 @@ class Loot:
                 self.fixed[places[0]["value"]][item] = s["amount"]
                 if times[item] == 1 and item not in anywhere:
                     self.only[places[0]["value"]].append(item)
-        self.tables, self.ids, self.cache = [], {}, {}
+        self.tables, self.place, self.ids, self.cache = [], {}, {}, {}
 
     def node(self, e):
         return next((c["$value"]["id"]["value"] for c in e[5] if c["$type"].endswith("::SceneLootNodeId")), None)
@@ -334,24 +359,96 @@ class Loot:
                 pools.append(self.draw(self.labels[text_id(label)], tags, [slots["slotsMin"], slots["slotsMax"]] if slots else [1, 1], place))
             # Most chests have things of their own next to what is drawn, such as coins.
             box = self.world.stock.get(own.get("defaultInventory")) if own.get("keepOnRandomLoot") or not pools else None
-            groups = [box["rootGroup"]] if box else []
-            while groups:
-                g = groups.pop(0)
-                assert not g["isSelector"], "a chest that picks between its own things"
-                if not self.weight({"labels": g["lootLabels"]["labels"], "childGroups": []}, tags):
-                    continue
-                groups += g["groups"]
-                for s in g["stacks"]:
-                    chance = round(100 * s["spawnProbability"], 1)
-                    if s["lootLabelsId"]["value"] in self.labels and place:
-                        pool = self.draw(self.labels[s["lootLabelsId"]["value"]], tags, [1, 1], place)
-                        pools.append(pool and pool | {"chance": chance})
-                    elif str(s["item"]["value"]) in self.have and chance:
-                        kept.append([self.index(s["item"]["value"]), chance, s["countMin"], s["countMax"]])
+            if box:
+                kept, more = self.kept(box, tags, place)
+                pools += more
             table = {k: v for k, v in (("own", kept), ("pools", [p for p in pools if p])) if v}
-            if table and table not in self.tables:
-                self.tables.append(table)
-            self.cache[key] = self.tables.index(table) if table else None
+            self.cache[key] = self.keep(table)
+        return self.cache[key]
+
+    def keep(self, table):
+        if not table:
+            return None
+        key = json.dumps(table)
+        if key not in self.place:
+            self.place[key] = len(self.tables)
+            self.tables.append(table)
+        return self.place[key]
+
+    def kept(self, box, tags, place):
+        """What an inventory holds: single things, and pools to draw from."""
+        kept, pools, groups = [], [], [box["rootGroup"]]
+        while groups:
+            g = groups.pop(0)
+            if not self.weight({"labels": g["lootLabels"]["labels"], "childGroups": []}, tags):
+                continue
+            groups += g["groups"]
+            # One that selects gives a single one of its things.
+            share = 1 / sum(s["weight"] for s in g["stacks"]) if g["isSelector"] and g["stacks"] else 0
+            one_of = {}
+            for s in g["stacks"]:
+                chance = round(100 * s["spawnProbability"] * (s["weight"] * share if share else 1), 1)
+                if s["lootLabelsId"]["value"] in self.labels and place:
+                    pool = self.draw(self.labels[s["lootLabelsId"]["value"]], tags, [1, 1], place)
+                    pools.append(pool and pool | {"chance": chance})
+                elif str(s["item"]["value"]) in self.have and chance:
+                    stack = [self.index(s["item"]["value"]), chance, s["countMin"], s["countMax"]]
+                    old = share and one_of.get(stack[0])
+                    if old:
+                        old[1:] = round(old[1] + chance, 1), min(old[2], stack[2]), max(old[3], stack[3])
+                    else:
+                        one_of[stack[0]] = stack
+                        kept.append(stack)
+        return kept, [p for p in pools if p]
+
+    def remains(self, body):
+        """The inventories and templates an enemy leaves behind."""
+        c = self.world.templates[body]["c"]
+        tags = {t["tag"] for t in (c.get("EntityTagContainer") or {}).get("tags", [])}
+        boxes, left = [], [d["entity"] for d in (c.get("ResourceNodePickupDrops") or {}).get("drops", []) if d["entity"]]
+        for v in self.world.deaths.get((c.get("Actor") or {}).get("deathSequence"), []):
+            if (v["requiredEntityTag"] or None) in tags | {None} and not tags & {t["tag"] for t in v["forbiddenTags"] if t["tag"]}:
+                if v.get("defaultInventory"):
+                    boxes.append(v["defaultInventory"])
+                elif v.get("templateReference"):
+                    left.append(v["templateReference"])
+        items = []
+        for g in left:
+            c = self.world.templates.get(g, {}).get("c", {})
+            if "RuntimePickupItem" in c:
+                items.append(c["RuntimePickupItem"]["data"]["itemId"]["value"])
+            elif "DefaultInventory" in c and "Actor" not in c:
+                boxes.append(c["DefaultInventory"]["defaultInventory"])
+        return [self.world.stock[b] for b in boxes if b in self.world.stock], [i for i in items if str(i) in self.have]
+
+    def foe(self, e, body):
+        """What killing this one gives: like a chest's table, with every item once."""
+        setting = self.setting_of.get(self.node(e))
+        key = (body, setting)
+        if key not in self.cache:
+            place = self.settings[setting] if setting is not None else None
+            c = self.world.templates[body]["c"]
+            label = self.labels.get(text_id((c.get("RandomLoot") or {}).get("defaultLabels") or MAIN))
+            tags = {t["tagId"]["value"] for t in [*(place["tags"] if place else []), *(label["tags"] if label else [])]}
+            slots = c.get("RandomLootSlotCount")
+            drawn = self.draw(label, tags, [slots["slotsMin"], slots["slotsMax"]] if slots else [1, 1], place) if label and place else None
+            pools, found = [drawn] if drawn else [], {}
+            boxes, items = self.remains(body)
+            stacks = [[self.index(i), 100, 1, 1] for i in items]
+            for box in boxes:
+                kept, more = self.kept(box, tags, place)
+                stacks += kept
+                pools += more
+            for i, chance, least, most in stacks:
+                if i not in found:
+                    found[i] = [i, chance, least, most]
+                    continue
+                # The same thing twice: at least one of the two.
+                _, before, low, high = found[i]
+                both = 100 - (100 - before) * (100 - chance) / 100
+                found[i] = [i, round(both, 1), low + least if min(before, chance) == 100 else least if chance == 100 else low if before == 100 else min(low, least), high + most]
+            own = sorted(found.values(), key=lambda k: -k[1])
+            self.cache[key] = self.keep({k: v for k, v in (("own", own), ("pools", pools)) if v})
         return self.cache[key]
 
     def lock(self, e):
@@ -491,12 +588,16 @@ def data(world):
                 return name(g)
         return -1
 
+    def called(guid):
+        name = re.search(r"Trigger_Boss_(\w+)", world.templates[guid]["name"])
+        return name and next((g for g, t in world.templates.items() if name[1] in t["name"].replace("_", "") and "BossHealthBar" in t["c"]), None)
+
+    @functools.cache
     def boss_name(guid):
         # The dragon comes when called, so its spot only names it.
-        called = re.search(r"Trigger_Boss_(\w+)", world.templates[guid]["name"])
-        if called:
-            guid = next((g for g, t in world.templates.items() if called[1] in t["name"].replace("_", "") and "BossHealthBar" in t["c"]), None)
-            return bar_name(guid) if guid else -1
+        guid = called(guid) or guid
+        if bar_name(guid) >= 0:
+            return bar_name(guid)
         for s in (world.templates[guid]["c"].get("RandomSpawner") or {}).get("spawnEntries", []):
             for g in s["entityTemplates"]:
                 if bar_name(g) >= 0:
@@ -556,8 +657,8 @@ def data(world):
             trigger = part(world, e, "SceneKnowledgeTrigger")
             ids = bosses.get(here) or (knowledge(trigger["knowledgeUnlockOperations"]) if trigger else [])
             certain, amounts, _ = holds(e)
-            body = next((g for s in (t["c"].get("RandomSpawner") or {}).get("spawnEntries", []) for g in s["entityTemplates"] if g in world.templates), None)
-            add("boss", at, boss_name(e[1]), (), ids, certain, amounts=amounts, level=e[6] or None, table=loot.table(e, body))
+            body = next((g for s in (t["c"].get("RandomSpawner") or {}).get("spawnEntries", []) for g in s["entityTemplates"] if g in world.templates), None) or called(e[1])
+            add("boss", at, boss_name(e[1]), (), ids, certain, amounts=amounts, level=e[6] or None, table=loot.foe(e, body) if body else None)
         elif n.startswith("LootChest_") and (e[1], *(round(a) for a in at)) not in tracked:
             low = n.lower()
             layer = "chestgold" if "gold" in low else "chestsilver" if "silver" in low else "chestwood"
@@ -575,6 +676,48 @@ def data(world):
         if not any(re.match("Drak (Teeth|Scales)", clean(english.get(world.item_names.get(i), ""))) for i in only):
             carried = world.templates[e[1]]["name"].startswith("Spawnpoint")
             add("gear", e[2:5], -1, (), only, certain, amounts=amounts, level=carried and e[6] or None, carried=int(carried) or None)
+
+    # Everything that fights or can be hunted, a group at a time: the spots where
+    # they appear lie a few steps apart. Each group says what its members leave.
+    groups, near = [], collections.defaultdict(list)
+    for e in world.placed:
+        c, n = world.templates[e[1]]["c"], world.templates[e[1]]["name"]
+        out_here, night = crew(c["RandomSpawner"]) if c.get("RandomSpawner") and c["RandomSpawner"]["spawnEntries"] else ({}, False)
+        bodies = {g: k for g, k in out_here.items() if "Actor" in world.templates.get(g, {}).get("c", {})}
+        if not bodies or boss_name(e[1]) >= 0 or not (0 <= e[2] < WORLD and 0 <= e[4] < WORLD):
+            continue
+        name_of = world.templates[max(bodies, key=bodies.get)]["name"]
+        side = next((k for k, v in SIDES if re.search(v, name_of)), None)
+        tables = collections.Counter()
+        for g, k in bodies.items():
+            tables[loot.foe(e, g)] += k
+        if not side or "Fish" in name_of or (side == "wildlife" and set(tables) == {None}):
+            skipped["foe " + name_of] += 1
+            continue
+        x, y, z = e[2:5]
+        cell = (int(x // 40), int(z // 40))
+        close = [g for i in (-1, 0, 1) for j in (-1, 0, 1) for g in near[side, cell[0] + i, cell[1] + j]]
+        group = next((g for g in close if (g["at"][0] - x) ** 2 + (g["at"][2] - z) ** 2 < 1600 and abs(g["at"][1] - y) < 15), None)
+        if not group:
+            group = {"side": side, "at": (x, y, z), "n": 0, "levels": set(), "tables": collections.Counter(), "night": True}
+            groups.append(group)
+            near[side, *cell].append(group)
+        group["n"] += sum(bodies.values())
+        group["night"] &= night
+        if e[6]:
+            group["levels"].add(e[6])
+        for t, k in tables.items():
+            group["tables"][-1 if t is None else t] += k
+    for g in groups:
+        foes = [[t, int(k) if k == int(k) else round(k, 2)] for t, k in g["tables"].most_common()]
+        add(g["side"], g["at"], levels=[min(g["levels"]), max(g["levels"])] if g["levels"] else None, here=max(1, round(g["n"])), foes=foes if set(g["tables"]) != {-1} else None, night=int(g["night"]) or None)
+    placed_ways = set()
+    for e in world.placed:
+        way = next((k for k, v in WAYS if re.search(v, world.templates[e[1]]["name"])), None)
+        spot = (way, *(round(a / 6) for a in e[2:5]))
+        if way and spot not in placed_ways:
+            placed_ways.add(spot)
+            add(way, e[2:5])
 
     used = list(dict.fromkeys(LAYERS))
     count = collections.Counter(p[0] for p in points)
@@ -643,6 +786,8 @@ def data(world):
         sums.update(long.encode())
         (out / f"lore/{code}.json").write_text(long, encoding="utf8", newline="\n")
     # Addresses carry the version of data.json, so it has to change with the rest.
+    for name in ("res.json", "drops.json", "drops.bin"):
+        sums.update((out / name).read_bytes())
     found["version"] = sums.hexdigest()[:10]
     (out / "data.json").write_text(json.dumps(found, separators=(",", ":")), encoding="utf8", newline="\n")
     print({l["id"]: l["count"] for l in layers})
@@ -659,6 +804,30 @@ def varint(n):
     b.append(n)
     return b
 
+def crew(spawner):
+    """Who comes out of a spawn point, and how many of each to expect."""
+    middle = lambda o: (o["minSpawnAmount"] + o["maxSpawnAmount"]) / 2
+    groups = {g["spawnGroupId"]: max(0, g["weight"]) * middle(g) for g in spawner["spawnGroups"]}
+    parts = []
+    for not_now in ("IsNight", "IsDay"):
+        now = [s for s in spawner["spawnEntries"] if not_now not in s["spawnConditions"] and s["weight"] > 0 and (not groups or groups.get(s["spawnGroupId"]))]
+        weights = collections.Counter()
+        for s in now:
+            weights[s["spawnGroupId"] if groups else None] += s["weight"]
+        whole = sum(groups[g] for g in weights) if groups else 1
+        part = collections.Counter()
+        for s in now:
+            g = s["spawnGroupId"] if groups else None
+            for body in s["entityTemplates"]:
+                part[body] += max(1, middle(spawner)) * (groups[g] / whole if groups else 1) * s["weight"] / weights[g]
+        if part:
+            parts.append(part)
+    both = collections.Counter()
+    for part in parts:
+        for body, n in part.items():
+            both[body] += n / len(parts)
+    return both, all("IsNight" in s["spawnConditions"] for s in spawner["spawnEntries"])
+
 def resources(world):
     """Where each item can be gathered: how many per 16 m square."""
     have = read(root / "public/items/data.json")["items"]
@@ -670,23 +839,94 @@ def resources(world):
             continue
         for item in world.drops(e[1]):
             cells[item][int((WORLD - e[4]) // 16) * 640 + int(e[2] // 16)] += 1
-    (out / "res").mkdir(parents=True, exist_ok=True)
-    for f in (out / "res").glob("*.bin"):
+    ground = veins(world)
+    found = {"gather": spread(out / "res", {i: c for i, c in cells.items() if str(i) in have and sum(c.values()) >= 3}), "veins": spread(out / "vein", ground) | {i: len(c) for i, c in ground.items()}}
+    (out / "res.json").write_text(json.dumps(found, separators=(",", ":")), newline="\n")
+
+def spread(folder, cells):
+    """One file per item with its squares, and how much there is of each."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in folder.glob("*.bin"):
         f.unlink()
-    index, size = {}, 0
     for item, where in cells.items():
-        total = sum(where.values())
-        if str(item) not in have or total < 3:
+        (folder / f"{item}.bin").write_bytes(packed(where))
+    print(folder.name, len(cells), "items,", sum(f.stat().st_size for f in folder.glob("*.bin")), "bytes")
+    return {item: sum(where.values()) for item, where in cells.items()}
+
+def packed(where):
+    b, last = bytearray(), 0
+    for cell in sorted(where):
+        b += varint(cell - last) + varint(where[cell])
+        last = cell
+    return b
+
+# Ores and minerals by their voxel material, those that lie in veins.
+ORES = frozenset([6, 17, 18, 19, 24, 25, 26, 27, 29, 30, 31, 38, 51, 60, 63, 89, 96, 97, 113])
+def ores_in(path):
+    """(column, ore, how often) for one tile of the ground."""
+    b = path.read_bytes()
+    n = b[0] * b[1]
+    head = 2 + 3 * n
+    at = [int.from_bytes(b[2 + 3 * i:5 + 3 * i], "little") for i in range(n)] + [len(b) - head]
+    columns = [b[head + at[i]:head + at[i + 1]] for i in range(n)]
+    common = collections.Counter(m for c in columns for m in set(c[-3:]))
+    common = {m for m, k in common.items() if 0 < m < 117 and k >= n * 0.01}
+    before, known, found = common | {0}, common | ORES | {0}, []
+    for k, c in enumerate(columns):
+        times = collections.Counter()
+        for j in range(len(c) - 1, 2, -1):
+            if c[j] not in known or (j < len(c) - 1 and c[j + 1] == c[j]):
+                break
+            if c[j] in ORES and all(m in before for m in c[j - 3:j]) and any(c[j - 3:j]):
+                times[c[j]] += 1
+        found += [(k, m, t) for m, t in times.items()]
+    return found
+
+def veins(world):
+    """Where the ground holds ore: how many of the four 8 m columns of a 16 m square."""
+    item = {c["terrainMaterial"]["value"]: world.items.get(c["terrainItem"]) for c in read(files("TerraformingEfficiencyRegistryResource")[0])["terrainConfigs"]}
+    land = np.asarray(Image.open(out / "base.webp").convert("RGB"))[..., 2] & 1
+    sure, maybe = collections.defaultdict(set), collections.defaultdict(set)
+    with ProcessPoolExecutor(8) as pool:
+        for t, found in enumerate(pool.map(ores_in, [src / f"vox/L5_{t}" for t in range(1600)], chunksize=16)):
+            for k, m, times in found:
+                x, v = t % 40 * 32 + k % 32, 1279 - (t // 40 * 32 + k // 32)
+                if land[v, x]:
+                    (sure if times > 1 else maybe)[m].add((x, v))
+    cells = {}
+    for m, spots in sure.items():
+        # Seen once may be chance, unless the vein goes on next to it.
+        edge = {(x, v) for x, v in maybe[m] if any((x + i, v + j) in spots for i in range(-2, 3) for j in range(-2, 3))}
+        cells[item[m]] = collections.Counter(v // 2 * 640 + x // 2 for x, v in spots | edge)
+    return cells
+
+def crates(world):
+    """What barrels, crates, urns and the like can give, and where each sort stands."""
+    loot = Loot(world, read(root / "public/items/data.json")["items"])
+    tables, where = [], []
+    for e in world.placed:
+        t = world.templates[e[1]]
+        c = t["c"]
+        if "RandomLoot" not in c or "RandomSpawner" in c or t["name"].startswith("LootChest") or not (0 <= e[2] < WORLD and 0 <= e[4] < WORLD):
             continue
-        b, last = bytearray(), 0
-        for cell in sorted(where):
-            b += varint(cell - last) + varint(where[cell])
-            last = cell
-        (out / "res" / f"{item}.bin").write_bytes(b)
-        size += len(b)
-        index[item] = total
-    (out / "res.json").write_text(json.dumps(index, separators=(",", ":")), newline="\n")
-    print(len(index), "items to gather,", size, "bytes")
+        i = loot.table(e, e[1])
+        if i is None:
+            continue
+        luck = (c.get("RandomLootProbability") or {"spawnProbability": 1})["spawnProbability"]
+        table = collections.Counter()
+        for item, chance, *_ in loot.tables[i].get("own", []):
+            table[item] += chance
+        for pool in loot.tables[i].get("pools", []):
+            for item, chance, *_ in pool.get("goods", []):
+                table[item] += chance * sum(pool["n"]) / 2 * pool.get("chance", 100) / 100 * luck
+        table = [[item, round(min(100, chance), 2)] for item, chance in table.most_common()]
+        if table not in tables:
+            tables.append(table)
+            where.append(collections.Counter())
+        where[tables.index(table)][int((WORLD - e[4]) // 16) * 640 + int(e[2] // 16)] += 1
+    (out / "drops.json").write_text(json.dumps({"items": list(loot.ids), "tables": [[n for pair in t for n in pair] for t in tables]}, separators=(",", ":")), newline="\n")
+    (out / "drops.bin").write_bytes(b"".join(varint(len(w)) + packed(w) for w in where))
+    print("containers", sum(sum(w.values()) for w in where), "in", len(tables), "sorts")
 
 if __name__ == "__main__":
     steps = sys.argv[2:] or ["data", "images", "resources"]
@@ -697,7 +937,8 @@ if __name__ == "__main__":
         sheet()
     if {"data", "resources"} & set(steps):
         w = World()
-        if "data" in steps:
-            data(w)
         if "resources" in steps:
             resources(w)
+            crates(w)
+        if "data" in steps:
+            data(w)

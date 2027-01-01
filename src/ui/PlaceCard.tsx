@@ -9,7 +9,7 @@ import { ItemInfo, Picture } from "./ItemInfo";
 const BRIEF_GOODS = 5, BRIEF_GEAR = 10;
 const NO_LEVELS: Readonly<Record<string, number>> = {};
 
-export const PlaceCard = ({ spot, detail, items, full, opened, near, locale, t, onItem }: {
+export const PlaceCard = ({ spot, detail, items, full, opened, near, locale, t, onItem, onHunt }: {
   spot: Spot;
   detail: Detail | null;
   items: Items | null;
@@ -21,6 +21,8 @@ export const PlaceCard = ({ spot, detail, items, full, opened, near, locale, t, 
   locale: string;
   t: T;
   onItem: (id: number | null) => void;
+  /** To see where else an item can be found. */
+  onHunt: (id: number) => void;
 }) => {
   const info = (id: number) => <ItemInfo items={items!} item={{ ...items!.finest(id), up: 0, level: items!.found(id)?.[1] }} worn={false} levels={NO_LEVELS} t={t} />;
   if (opened !== null && items) {
@@ -28,10 +30,11 @@ export const PlaceCard = ({ spot, detail, items, full, opened, near, locale, t, 
       <>
         <button type="button" className="text-button place-back" onClick={() => onItem(null)}>‹ {t("back")}</button>
         {info(opened)}
+        <button type="button" className="text-button place-hunt" onClick={() => onHunt(opened)}>{t("huntStart")}</button>
       </>
     );
   }
-  const { own = [], loot = [], lock, pages = [], fish = [], about = [], carried } = detail ?? {};
+  const { own = [], loot = [], lock, pages = [], fish = [], about = [], carried, here = 0, night } = detail ?? {};
   const times = (least: number, most = least) => (most > 1 ? <small>×{least === most ? least : `${least}–${most}`}</small> : null);
   const row = (id: number, end?: ReactNode) => {
     const inside = <><span><Picture items={items!} id={id} /></span><span data-rarity={items!.rarity({ id })}>{items!.name(id)}</span>{end}</>;
@@ -48,11 +51,14 @@ export const PlaceCard = ({ spot, detail, items, full, opened, near, locale, t, 
   const person = (spot.layer.id === "npc" || spot.layer.id === "folk") && spot.items.length === 1;
   // One thing gets its own card; the rest, and what comes with it, is a list.
   const alone = spot.items.length === 1 && !person;
-  const sure = own.filter((one) => one.chance >= 100), maybe = own.filter((one) => one.chance < 100);
+  // What falls from an enemy is one list; a chest has things that are always in it.
+  const falls = here > 0 || spot.layer.id === "boss";
+  const sure = falls ? [] : own.filter((one) => one.chance >= 100), maybe = falls ? own.slice(0, full ? undefined : BRIEF_GEAR) : own.filter((one) => one.chance < 100);
   const fixed = alone || person ? [] : spot.items.slice(0, full ? undefined : 8);
   const nothing = !spot.items.length && !loot.length && !own.length && !pages.length && !fish.length;
   return (
     <>
+      {night && <p className="quiet">{t("infoNight")}</p>}
       {carried && <p className="quiet">{t("infoCarried")}</p>}
       {items && lock && <p className="place-lock"><span><Picture items={items} id={lock.item} /></span>{t("infoNeeds", { item: `${items.name(lock.item)}${lock.amount > 1 ? ` ×${lock.amount}` : ""}` })}</p>}
       {items && person && <div className="place-person"><p>{items.about(spot.items[0])}</p><Picture items={items} id={spot.items[0]} /></div>}
@@ -65,8 +71,9 @@ export const PlaceCard = ({ spot, detail, items, full, opened, near, locale, t, 
       )}
       {items && maybe.length > 0 && (
         <section>
-          <h3>{t("infoMaybe")}</h3>
+          <h3>{t(here > 1 ? "infoEach" : falls ? "infoDrops" : "infoMaybe")}</h3>
           <ul className="place-items">{maybe.map(({ item, chance, min, max }) => row(item, <>{times(min, max)}<b>{percent(chance)}</b></>))}</ul>
+          {falls && more(maybe.length, own.length)}
         </section>
       )}
       {items && loot.map(({ draws, chance, rarities, gear, rarer, goods }, i) => {

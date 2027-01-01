@@ -15,7 +15,8 @@ The skill tree, character screens and world map from [Enshrouded](https://enshro
 - The whole tree in WebGL2, drawn from the game's own textures and its own layout settings: pulsing links, class-coloured glows, parallax clouds, class names that fade with the direction you look, and the opening, zoom and card behaviour measured from a 1440p recording.
 - Plans by the game's rules: point costs, connections, levels, and the points your player level and explored biomes give you.
 - Plans gear on the game's Character and Backpack screens: every item in the game with its own picture, card, rarity, level and enhancements, and a figure that wears the armour. Search by name, skill or stat, see what it all adds up to, or have it fill in the best set for damage, survival or both, from every item or only the ones you own.
-- The whole world map, drawn the way the game draws it, with nothing hidden: about 4,700 places in 36 kinds (altars, spires, roots, vaults, dungeons, bosses, craftspeople, lore, chests and more) and where every plant and loose resource can be gathered. Filter, search, list by region, drop a waypoint and share a link to a spot.
+- The whole world map, drawn the way the game draws it, with nothing hidden: about 16,400 places in 50 kinds (altars, spires, roots, vaults, dungeons, bosses, craftspeople, lore, chests, groups of enemies and animals, updrafts, grappling points and more), 19 ores and minerals in the ground, and where every plant and loose resource can be gathered. Filter, search, list by region, drop a waypoint and share a link to a spot.
+- Search for any item and see everything that can give it: chests, bosses, enemies, animals, fishing spots, barrels and crates, veins and plants, with the chance at each place and the best places first.
 - Shows how far you have got: load your character's and your world's save, and the map shades what you have not uncovered, ticks what is done, and lists what is left in each region.
 - Point at a marker to see what is there, in the game's black item card: the gear itself, what a chest always holds and what it can draw with the chances, a boss's level and loot, the full text of every lore note, which fish bite, and what else is close by.
 - Loads your own character from its save file: face, hair, skills, level, what it wears and everything in its bags. The file is read in your browser and goes nowhere else. Gear can then be picked from what you own.
@@ -92,7 +93,9 @@ Positions, names, pictures, item numbers and skill rules come from the game's fi
 - Telling a chest is done by the item in it was compared with chests the game does record, and agreed for about 19 in 20.
 - How fast the shroud drifts on the map, and how contour lines thin out from afar.
 - The figure's pose and lighting. Both body types share one set of body models.
-- Ore veins are part of the terrain itself and are not on the map.
+- Ore veins are read from the terrain's own voxels, as 16 m squares. Which materials a column of ground holds was worked out by comparing tiles, so a square may be wrong here and there; how deep the ore lies is not read.
+- What enemies leave behind, and how likely, comes from the game's files. Which enemies come out of a mixed spawn point is drawn by weight; where a spawn point draws from several groups, how the groups share the total is an estimate, and so are "~3 here" and the chances there.
+- Not on the map: about 7,600 random pickups whose contents the files do not say. For random gear the files do not say how the sorts are mixed, so a piece is listed without a chance.
 
 ## Credits and licence
 

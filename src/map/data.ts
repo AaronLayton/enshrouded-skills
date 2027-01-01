@@ -1,16 +1,22 @@
 // The world map's places, loaded when the map is opened. Positions are metres
 // from the north-west corner: x to the east, v to the south.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 export const WORLD = 10240;
-export type Group = "flame" | "dungeon" | "place" | "find" | "loot";
-export const GROUPS: readonly Group[] = ["flame", "dungeon", "place", "find", "loot"];
+/** The marker sheet is ten wide and this many high. */
+export const ICON_ROWS = 7;
+export type Group = "flame" | "dungeon" | "place" | "find" | "loot" | "foes" | "way";
+export const GROUPS: readonly Group[] = ["flame", "dungeon", "place", "find", "loot", "foes", "way"];
+/** So many of these that only a closer look shows more than dots. */
+export const isCrowd = ({ group }: Layer): boolean => group === "loot" || group === "foes" || group === "way";
 export type LayerId =
   | "altar" | "spire" | "shrine" | "sanctum" | "night" | "obelisk" | "forge" | "balefire" | "travel"
   | "root" | "halls" | "vault" | "dungeon" | "lair" | "tomb"
   | "village" | "camp" | "enemy" | "farm" | "mine" | "cave" | "area" | "quest"
   | "boss" | "npc" | "folk" | "lore" | "gear" | "gold" | "collect" | "palette" | "pet"
-  | "chestgold" | "chestsilver" | "chestwood" | "fish";
+  | "chestgold" | "chestsilver" | "chestwood" | "fish"
+  | "fell" | "scavenger" | "vukah" | "drak" | "hollow" | "ancient" | "wildlife"
+  | "respawn" | "updraft" | "jump" | "grapple" | "well" | "fire" | "puzzle";
 export type Layer = {
   id: LayerId;
   group: Group;
@@ -188,7 +194,7 @@ export const useWorld = (locale: string, onError: () => void): World | null => {
 type Stack = [item: number, chance: number, min: number, max: number];
 type Pool = { n: [min: number, max: number]; chance?: number; r?: number[]; gear?: number[]; rarer?: number[]; goods?: Stack[] };
 type Table = { own?: Stack[]; pools?: Pool[] };
-type Facts = { level?: number; table?: number; lock?: [item: number, amount: number]; amounts?: Record<string, number>; read?: [book: number, title: number, text: number][]; fish?: number[]; carried?: 1 };
+type Facts = { level?: number; table?: number; lock?: [item: number, amount: number]; amounts?: Record<string, number>; read?: [book: number, title: number, text: number][]; fish?: number[]; carried?: 1; levels?: [min: number, max: number]; here?: number; foes?: [table: number, count: number][]; night?: 1 };
 type DetailsData = { about: Partial<Record<LayerId, number[]>>; spots: Record<string, Facts>; items: number[]; tables: Table[] };
 
 export type Page = { book: string; title: string; text: string };
@@ -206,7 +212,11 @@ export type Loot = {
   goods: Chance[];
 };
 export type Detail = {
-  level?: number;
+  /** The lowest and the highest here. */
+  levels?: [min: number, max: number];
+  /** How many enemies or animals, and whether they only come out at night. */
+  here: number;
+  night: boolean;
   /** An enemy has it, so it takes a fight. */
   carried: boolean;
   /** What opens it, and how many of those. */
@@ -223,13 +233,15 @@ export type Detail = {
 export class Details {
   constructor(private data: DetailsData, private text: string[]) {}
   of = ({ id, layer }: Spot): Detail => {
-    const { level, table, lock, amounts, read = [], fish = [], carried } = this.data.spots[id] ?? {};
+    const { level, table, lock, amounts, read = [], fish = [], carried, levels = level ? [level, level] : undefined, here = 0, foes = [], night } = this.data.spots[id] ?? {};
     const { items, tables, about } = this.data;
-    const { own = [], pools = [] } = tables[table ?? -1] ?? {};
+    const { own = [], pools = [] } = foes.length ? this.perHead(foes) : (tables[table ?? -1] ?? {});
     const stack = ([i, chance, min, max]: Stack): Chance => ({ item: items[i], chance, min, max });
     const ids = (list: number[] = []) => list.map((i) => items[i]);
     return {
-      level,
+      levels,
+      here,
+      night: !!night,
       carried: !!carried,
       lock: lock && { item: lock[0], amount: lock[1] },
       own: own.map(stack),
@@ -240,6 +252,22 @@ export class Details {
       about: (about[layer.id] ?? []).map((i) => this.text[i]),
     };
   };
+  /** What one of a mixed group leaves behind, taken together. */
+  private perHead(foes: [table: number, count: number][]): Table {
+    const here = foes.reduce((sum, [, count]) => sum + count, 0);
+    const sum = new Map<number, Stack>(), extra = new Map<string, Pool>();
+    for (const [table, count] of foes) {
+      for (const [item, chance, min, max] of this.data.tables[table]?.own ?? []) {
+        const old = sum.get(item) ?? [item, 0, min, max];
+        sum.set(item, [item, old[1] + (chance * count) / here, Math.min(old[2], min), Math.max(old[3], max)]);
+      }
+      for (const pool of this.data.tables[table]?.pools ?? []) {
+        const key = JSON.stringify([pool.n, pool.gear, pool.goods]);
+        extra.set(key, { ...pool, chance: (extra.get(key)?.chance ?? 0) + ((pool.chance ?? 100) * count) / here });
+      }
+    }
+    return { own: [...sum.values()].sort((a, b) => b[1] - a[1]), pools: [...extra.values()] };
+  }
 }
 export const loadDetails = async (locale: string): Promise<Details> => {
   const [data, text] = await Promise.all([json<DetailsData>("lore/data.json"), json<string[]>(`lore/${locale}.json`)]);
@@ -267,27 +295,172 @@ export const closeBy = (spots: readonly Spot[], { id, x, v, y }: Spot, reach = 1
     .filter(({ far }) => far <= reach)
     .sort((a, b) => a.far - b.far);
 
-/** Everything that can be gathered in the open, and how much of it there is. */
-export const loadGathered = () => json<Record<string, number>>("res.json");
+// ---- where an item comes from
 
 export const YIELD_GRID = 640;
-/** Where one item grows or lies: how many in each 16 m square. */
-export const readYield = (bytes: Uint8Array): Map<number, number> => {
-  const cells = new Map<number, number>();
-  let at = 0, cell = 0;
-  const next = () => {
-    let value = 0, shift = 0, byte;
-    do {
-      byte = bytes[at++];
-      value += (byte & 127) * 2 ** shift;
-      shift += 7;
-    } while (byte & 128);
-    return value;
+/** How many of something in each 16 m square, or how likely it is there. */
+export type Cells = ReadonlyMap<number, number>;
+const numbers = (bytes: Uint8Array) => {
+  let at = 0;
+  return {
+    more: () => at < bytes.length,
+    next: () => {
+      let value = 0, shift = 0, byte;
+      do {
+        byte = bytes[at++];
+        value += (byte & 127) * 2 ** shift;
+        shift += 7;
+      } while (byte & 128);
+      return value;
+    },
   };
-  while (at < bytes.length) {
+};
+export const readYield = (bytes: Uint8Array): Cells => {
+  const { more, next } = numbers(bytes);
+  const cells = new Map<number, number>();
+  for (let cell = 0; more(); ) {
     cell += next();
     cells.set(cell, next());
   }
   return cells;
 };
-export const loadYield = (item: number) => once(`yield ${item}`, async () => readYield(new Uint8Array(await (await fetchOk(`res/${item}.bin`)).arrayBuffer())));
+/** Where the barrels and crates of each sort stand. */
+export const readCrates = (bytes: Uint8Array): Cells[] => {
+  const { more, next } = numbers(bytes);
+  const all: Cells[] = [];
+  while (more()) {
+    const cells = new Map<number, number>();
+    for (let left = next(), cell = 0; left; left--) {
+      cell += next();
+      cells.set(cell, next());
+    }
+    all.push(cells);
+  }
+  return all;
+};
+/** How much of each thing there is to gather, and in how many squares its veins are. */
+export type Gathered = { gather: Record<string, number>; veins: Record<string, number> };
+export type Crates = { items: number[]; tables: number[][]; cells: Cells[] };
+
+/** What grows or lies in the open, is in the ground, and is in barrels and crates; the rest are kinds of places. */
+export type SourceId = LayerId | "gather" | "vein" | "crate";
+export type Source = { id: SourceId; count: number; /** The best chance in percent, if that is known. */ best: number | null };
+/** The chance is to get at least one, in percent. Null: it can be there, nobody knows how likely. */
+export type Find = { spot: Spot; chance: number | null };
+export type Quarry = { item: number; sources: Source[]; finds: Find[]; crates: Cells | null };
+
+/** The chance of at least one of each thing in a chest or on an enemy. */
+const odds = ({ own = [], pools = [] }: Table): Map<number, number | null> => {
+  const all = new Map<number, number | null>();
+  const add = (item: number, chance: number) => all.set(item, 100 - ((100 - (all.get(item) ?? 0)) * (100 - chance)) / 100);
+  for (const { gear = [], rarer = [] } of pools) for (const item of [...gear, ...rarer]) all.set(item, null);
+  for (const [item, chance] of own) add(item, chance);
+  for (const { n: [least, most], chance = 100, goods = [] } of pools)
+    for (const [item, share] of goods) {
+      let none = 0;
+      for (let n = least; n <= most; n++) none += (1 - share / 100) ** n / (most - least + 1);
+      add(item, chance * (1 - none));
+    }
+  return all;
+};
+
+export class Sources {
+  private tables: Map<number, number | null>[];
+  private tablesOf = new Map<number, number[]>();
+  private spotsOf = new Map<number, number[]>();
+  private itemsAt = new Map<number, number[]>();
+  constructor(private world: World, private data: DetailsData, private gathered: Gathered, private crates: Crates) {
+    const push = (map: Map<number, number[]>, key: number, value: number) => void (map.get(key)?.push(value) ?? map.set(key, [value]));
+    this.tables = data.tables.map(odds);
+    this.tables.forEach((table, i) => [...table.keys()].forEach((item) => push(this.tablesOf, data.items[item], i)));
+    for (const { id, layer, items } of world.spots) {
+      const { table, foes = [], fish = [] } = data.spots[id] ?? {};
+      // A person to bring home is not something to loot.
+      if (layer.id !== "npc" && layer.id !== "folk") for (const item of items) push(this.itemsAt, item, id);
+      for (const item of fish) push(this.itemsAt, data.items[item], id);
+      for (const one of new Set([...foes.map(([one]) => one), table ?? -1])) if (one >= 0) push(this.spotsOf, one, id);
+    }
+  }
+  /** Everything that can be got somewhere on the map. */
+  get items(): Set<number> {
+    return new Set([...this.tablesOf.keys(), ...this.itemsAt.keys(), ...Object.keys(this.gathered.gather).map(Number), ...Object.keys(this.gathered.veins).map(Number), ...this.crates.items]);
+  }
+  private chance(id: number, index: number): number | null {
+    const { table = -1, foes } = this.data.spots[id];
+    if (!foes) return this.tables[table].get(index) ?? null;
+    const here = foes.reduce((sum, [, count]) => sum + count, 0);
+    const each = foes.reduce((sum, [one, count]) => sum + ((this.tables[one]?.get(index) ?? 0) * count) / here, 0) / 100;
+    // Only among the gear that one of them may carry.
+    if (!each) return null;
+    return 100 * (1 - (1 - Math.min(1, each)) ** here);
+  }
+  of = (item: number): Quarry => {
+    const { spots } = this.world;
+    const index = this.data.items.indexOf(item);
+    const chances = new Map<number, number | null>();
+    for (const table of this.tablesOf.get(item) ?? []) for (const id of this.spotsOf.get(table) ?? []) if (!chances.has(id)) chances.set(id, this.chance(id, index));
+    // Fish come as they like; what lies there lies there.
+    for (const id of this.itemsAt.get(item) ?? []) chances.set(id, spots[id].layer.id === "fish" ? null : 100);
+    const finds = [...chances].map(([id, chance]) => ({ spot: spots[id], chance })).sort((a, b) => (b.chance ?? 0) - (a.chance ?? 0) || a.spot.region - b.spot.region || a.spot.id - b.spot.id);
+
+    const sources = new Map<SourceId, Source>();
+    for (const { spot: { layer }, chance } of finds) {
+      // The best comes first.
+      const source = sources.get(layer.id) ?? { id: layer.id, count: 0, best: chance };
+      source.count++;
+      sources.set(layer.id, source);
+    }
+    const { gather, veins } = this.gathered;
+    if (gather[item]) sources.set("gather", { id: "gather", count: gather[item], best: null });
+    if (veins[item]) sources.set("vein", { id: "vein", count: veins[item], best: null });
+
+    const inCrates = this.crates.items.indexOf(item);
+    const cells = new Map<number, number>();
+    let count = 0, best = 0;
+    if (inCrates >= 0) this.crates.tables.forEach((table, i) => {
+      for (let k = 0; k < table.length; k += 2) {
+        if (table[k] !== inCrates) continue;
+        best = Math.max(best, table[k + 1]);
+        for (const [cell, n] of this.crates.cells[i]) {
+          count += n;
+          cells.set(cell, (cells.get(cell) ?? 0) + n * table[k + 1]);
+        }
+      }
+    });
+    if (count) sources.set("crate", { id: "crate", count, best });
+    return { item, sources: [...sources.values()], finds, crates: count ? cells : null };
+  };
+}
+
+const loadNumbers = async (file: string) => new Uint8Array(await (await fetchOk(file)).arrayBuffer());
+export const loadYield = (item: number) => once(`yield ${item}`, async () => readYield(await loadNumbers(`res/${item}.bin`)));
+export const loadVein = (item: number) => once(`vein ${item}`, async () => readYield(await loadNumbers(`vein/${item}.bin`)));
+const loadGathered = () => json<Gathered>("res.json");
+const loadCrates = () => once("crates", async (): Promise<Crates> => {
+  const [data, bytes] = await Promise.all([json<Omit<Crates, "cells">>("drops.json"), loadNumbers("drops.bin")]);
+  return { ...data, cells: readCrates(bytes) };
+});
+/** Everything there is to find, and the veins in the ground. */
+export const useSources = (world: World | null, onError: () => void): { sources: Sources; ores: number[] } | null => {
+  const [parts, setParts] = useState<[DetailsData, Gathered, Crates] | null>(null);
+  const wanted = !!world;
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    Promise.all([json<DetailsData>("lore/data.json"), loadGathered(), loadCrates()]).then((loaded) => current && setParts(loaded), () => current && onError());
+    return () => void (current = false);
+  }, [wanted]);
+  return useMemo(() => world && parts && { sources: new Sources(world, ...parts), ores: Object.keys(parts[1].veins).map(Number) }, [world, parts]);
+};
+
+/** Several kinds of squares in one picture, each as bright as the next. */
+export const blend = (all: readonly Cells[]): Cells => {
+  const sum = new Map<number, number>();
+  for (const cells of all) {
+    // Common things would flood the map, so the brightest is a busy square, not the busiest.
+    const sorted = [...cells.values()].sort((a, b) => a - b);
+    const most = sorted[Math.floor(sorted.length * 0.95)] || 1;
+    for (const [cell, n] of cells) sum.set(cell, Math.max(sum.get(cell) ?? 0, Math.min(1, n / most)));
+  }
+  return sum;
+};

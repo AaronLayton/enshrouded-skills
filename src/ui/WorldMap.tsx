@@ -1,9 +1,9 @@
 // The World page: the game's own map with everything on it, and a gold-framed
 // panel for what to show, what is left to find, and where things grow.
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { clampFlameLevel } from "../core";
 import type { Items } from "../gear/data";
-import { GROUPS, WORLD, closeBy, loadGathered, loadYield, useDetails, useWorld, type Layer, type LayerId, type Spot, type World } from "../map/data";
+import { GROUPS, ICON_ROWS, WORLD, blend, closeBy, isCrowd, loadVein, loadYield, mapUrl, useDetails, useSources, useWorld, type Cells, type Layer, type LayerId, type SourceId, type Spot, type World } from "../map/data";
 import { explored, forgetProgress, inOrder, isLeft, judge, tally, useProgress, type Tally } from "../map/progress";
 import { MapStage, type Pose, type Scene } from "../map/stage";
 import { play } from "../audio/sounds";
@@ -17,21 +17,25 @@ import { Key } from "./bits";
 
 type Cover = "hidden" | "shaded" | "shown";
 const COVERS: Record<Cover, number> = { shown: 0, shaded: 0.5, hidden: 1 };
-/** The places the game itself marks. Everything is shown until someone chooses. */
+/** The places the game itself marks. */
 const MAIN: readonly LayerId[] = ["altar", "spire", "shrine", "sanctum", "night", "obelisk", "forge", "balefire", "travel", "root", "halls", "vault", "dungeon", "lair", "tomb", "area", "boss", "npc"];
 const SETTINGS_KEY = "enshrouded-map";
-const SETTINGS_VERSION = 2;
+const SETTINGS_VERSION = 3;
+/** Thousands of these would bury the rest, so they wait until someone wants them. */
+const LATER: readonly LayerId[] = ["fell", "scavenger", "vukah", "drak", "hollow", "ancient", "wildlife", "respawn", "updraft", "jump", "grapple", "well", "fire", "puzzle"];
 type Settings = { hidden: LayerId[]; forced: LayerId[]; cover: Cover; onlyMissing: boolean; panel: boolean };
 const readSettings = (): Settings => {
   // What a save has not uncovered is hidden, like in the game, until someone lifts it.
-  const first: Settings = { hidden: [], forced: [], cover: "hidden", onlyMissing: false, panel: true };
+  const first: Settings = { hidden: [...LATER], forced: [], cover: "hidden", onlyMissing: false, panel: true };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings> & { version?: number };
+    const { version = 0 } = saved;
     return {
-      hidden: Array.isArray(saved.hidden) ? saved.hidden : first.hidden,
+      // Version 3 brought these kinds.
+      hidden: Array.isArray(saved.hidden) ? (version < 3 ? [...new Set([...saved.hidden, ...LATER])] : saved.hidden) : first.hidden,
       forced: Array.isArray(saved.forced) ? saved.forced : first.forced,
       // Before version 2 this was kept without anybody having chosen it.
-      cover: saved.version === SETTINGS_VERSION && saved.cover && saved.cover in COVERS ? saved.cover : first.cover,
+      cover: version >= 2 && saved.cover && saved.cover in COVERS ? saved.cover : first.cover,
       onlyMissing: saved.onlyMissing === true,
       panel: saved.panel !== false,
     };
@@ -53,18 +57,24 @@ const mapLink = (x: number, v: number, zoom: number, pin: boolean) =>
 /** What lies on top where places crowd: the altars and spires, then what the game marks. */
 const depth = ({ layer }: Spot) => (layer.fixed ? 1 : -GROUPS.indexOf(layer.group));
 
-type View = { kind: "home" } | { kind: "layer"; layer: Layer; region: number } | { kind: "region"; region: number } | { kind: "people" };
+type View = { kind: "home" } | { kind: "layer"; layer: Layer; region: number } | { kind: "region"; region: number } | { kind: "people" } | { kind: "hunt"; item: number; off: readonly SourceId[] };
 const HOME: View = { kind: "home" };
 const ROWS = 120;
+const BEST = 40;
 const NEAR = 8;
 const PEOPLE: readonly LayerId[] = ["altar", "spire", "npc", "folk"];
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
 const percent = (share: number, locale: string) => share.toLocaleString(locale, { style: "percent", maximumFractionDigits: share > 0 && share < 0.1 ? 1 : 0 });
+/** Of something rare it should not say that there is none, nor of a good chance that it is certain. */
+const odds = (chance: number, locale: string) => {
+  const least = chance > 0 && chance < 0.1;
+  return `${least ? "<" : ""}${percent(Math.min(least ? 0.001 : chance / 100, chance < 99.95 ? 0.99 : 1), locale)}`;
+};
 
 /** One cell of the marker sheet. */
 const Mark = ({ layer }: { layer: Layer }) => {
   if (layer.icon === undefined) return <span className="mark is-text">Aa</span>;
-  const cell = `${(layer.icon % 10) * (100 / 9)}% ${Math.floor(layer.icon / 10) * 20}%`;
+  const cell = `${(layer.icon % 10) * (100 / 9)}% ${Math.floor(layer.icon / 10) * (100 / (ICON_ROWS - 1))}%`;
   return <span className="mark" data-disc={layer.disc?.toLowerCase()}><i style={layer.disc ? { maskPosition: cell } : { backgroundPosition: cell }} /></span>;
 };
 
@@ -94,8 +104,9 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const [opened, setOpened] = useState<number | null>(null);
   const [waypoint, setWaypoint] = useState<{ x: number; v: number } | null>(link?.pin ? { x: link.x, v: link.v } : null);
   const [query, setQuery] = useState("");
-  const [gathered, setGathered] = useState<Record<string, number> | null>(null);
-  const [crop, setCrop] = useState<{ item: number; cells: ReadonlyMap<number, number> } | null>(null);
+  const from = useSources(world, () => toast(t("mapError")));
+  // The squares of what is looked for, by where they come from.
+  const [fields, setFields] = useState<{ item: number; gather?: Cells; vein?: Cells } | null>(null);
   const [failed, setFailed] = useState(false);
   const back = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null);
   const side = useRef<HTMLElement>(null), scroll = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
@@ -140,15 +151,26 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const show = (ids: readonly LayerId[]) => change({ hidden: world!.layers.map((layer) => layer.id).filter((id) => !ids.includes(id)) });
   const beforeAlone = useRef<Pick<Settings, "hidden" | "forced"> | null>(null);
   const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
+  const hunted = view.kind === "hunt" ? view.item : null, off = view.kind === "hunt" ? view.off : null;
+  const quarry = useMemo(() => (hunted !== null && from ? from.sources.of(hunted) : null), [hunted, from]);
+  const chanceAt = useMemo(() => new Map(quarry?.finds.map((find) => [find.spot.id, find.chance])), [quarry]);
+  const only = useMemo(() => (quarry && off ? new Set(quarry.finds.filter((find) => !off.includes(find.spot.layer.id)).map((find) => find.spot.id)) : null), [quarry, off]);
+  const yields = useMemo(() => {
+    if (!quarry || !off) return null;
+    const { gather, vein } = fields?.item === quarry.item ? fields : {};
+    const all = [!off.includes("gather") && gather, !off.includes("vein") && vein, !off.includes("crate") && quarry.crates].filter((cells) => !!cells);
+    return all.length ? blend(all) : null;
+  }, [quarry, off, fields]);
+  const layered = useMemo(() => (world ? [...world.spots, ...altars].sort((a, b) => depth(a) - depth(b)) : []), [world, altars]);
   const scene: Scene = useMemo(
-    () => ({ spots: world ? [...world.spots, ...altars].sort((a, b) => depth(a) - depth(b)) : [], regions: world ? [...world.regions, ...(world.halls ? [{ id: 0, ...world.halls }] : [])] : [], shown: shownSet, onlyMissing: onlyMissing && !!status, forced: new Set(forced), status, selected, waypoint, fog, cover: COVERS[cover], flame, yields: crop?.cells ?? null, inset }),
-    [world, altars, shownSet, onlyMissing, forced, status, selected, waypoint, fog, cover, flame, crop, inset],
+    () => ({ spots: layered, only, regions: world ? [...world.regions, ...(world.halls ? [{ id: 0, ...world.halls }] : [])] : [], shown: shownSet, onlyMissing: onlyMissing && !!status, forced: new Set(forced), status, selected, waypoint, fog, cover: COVERS[cover], flame, yields, inset }),
+    [world, layered, only, shownSet, onlyMissing, forced, status, selected, waypoint, fog, cover, flame, yields, inset],
   );
 
   // The card of the place in question stays beside it while the map moves.
   const spot = selected ?? hovered;
   const detail = useMemo(() => (spot && details ? details.of(spot) : null), [spot, details]);
-  const around = useMemo(() => (selected && world && selected.layer.group !== "loot" ? closeBy(world.spots, selected).slice(0, NEAR) : []), [selected, world]);
+  const around = useMemo(() => (selected && world && !isCrowd(selected.layer) ? closeBy(world.spots, selected).slice(0, NEAR) : []), [selected, world]);
   useEffect(() => {
     setOpened(null);
     body.current?.scrollTo(0, 0);
@@ -242,26 +264,32 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     setHovered(null);
   }, [world]);
   useEffect(() => {
-    loadGathered().then(setGathered, () => {});
-  }, []);
+    if (!quarry) return;
+    let current = true;
+    const has = (id: SourceId) => quarry.sources.some((source) => source.id === id);
+    Promise.all([has("gather") ? loadYield(quarry.item) : undefined, has("vein") ? loadVein(quarry.item) : undefined]).then(
+      ([gather, vein]) => current && setFields({ item: quarry.item, gather, vein }),
+      () => current && toast(t("mapError")),
+    );
+    return () => void (current = false);
+  }, [quarry]);
 
   const flyTo = (next: Spot) => {
-    if (!shownSet.has(next.layer.id)) change({ hidden: hidden.filter((id) => id !== next.layer.id) });
+    if (view.kind === "hunt") {
+      if (!only?.has(next.id)) setView(HOME);
+    } else if (!shownSet.has(next.layer.id)) change({ hidden: hidden.filter((id) => id !== next.layer.id) });
     setSelected(next);
     setHovered(null);
-    stage.current?.go({ x: next.x, v: next.v, zoom: Math.max(stage.current.pose.zoom, next.layer.group === "loot" ? 8 : 5) });
+    stage.current?.go({ x: next.x, v: next.v, zoom: Math.max(stage.current.pose.zoom, isCrowd(next.layer) ? 8 : 5) });
     void play("click");
   };
-  const showCrop = (item: number) => {
-    if (crop?.item === item) return setCrop(null);
+  /** Shows only where this can be found. */
+  const hunt = (item: number) => {
     void play("click");
-    loadYield(item).then(
-      (cells) => {
-        setCrop({ item, cells });
-        stage.current?.overview();
-      },
-      () => toast(t("mapError")),
-    );
+    setSelected(null);
+    setHovered(null);
+    setView({ kind: "hunt", item, off: [] });
+    stage.current?.overview();
   };
   const copyLink = (x: number, v: number) =>
     void navigator.clipboard.writeText(mapLink(x, v, stage.current?.pose.zoom ?? 8, true)).then(() => toast(t("mapLinkCopied")), () => toast(t("mapLinkNotCopied")));
@@ -290,11 +318,10 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       if (opened !== null) setOpened(null);
       else if (selected) setSelected(null);
       else if (view.kind !== "home") setView(HOME);
-      else if (crop) setCrop(null);
       else return false;
       return true;
     },
-  }), [panel, waypoint, selected, opened, view, crop]);
+  }), [panel, waypoint, selected, opened, view]);
 
   // ---- the panel
 
@@ -308,13 +335,13 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       seen.add(key);
       return true;
     });
-    const crops = items && gathered ? Object.keys(gathered).map(Number).filter((id) => plain(items.name(id)).includes(wanted)) : [];
     const first = (name: string) => (plain(name).startsWith(wanted) ? 0 : 1);
     return {
       spots: spots.sort((a, b) => first(a.name) - first(b.name) || a.name.localeCompare(b.name, locale)).slice(0, 60),
-      crops: crops.sort((a, b) => first(items!.name(a)) - first(items!.name(b)) || gathered![b] - gathered![a]).slice(0, 24),
+      items: items && from ? [...from.sources.items].map((id) => [id, items.name(id)] as const).filter(([, name]) => plain(name).includes(wanted))
+        .sort(([, a], [, b]) => first(a) - first(b) || a.localeCompare(b, locale)).slice(0, 40).map(([id]) => from.sources.of(id)) : [],
     };
-  }, [query, world, items, gathered, locale]);
+  }, [query, world, items, from, locale]);
 
   const toggle = (layer: Layer) => {
     void play("click");
@@ -352,8 +379,14 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       </li>
     );
   };
+  const sourceName = (id: SourceId) => (id === "gather" ? t("mapGather") : id === "vein" ? t("huntVeins") : id === "crate" ? t("huntCrates") : layerName(world!.layers.find((l) => l.id === id)!));
+  /** The levels of those at a place, and how many there are. */
+  const crowd = (one: Spot) => {
+    const { levels, here = 0 } = (isCrowd(one.layer) && details?.of(one)) || {};
+    return [levels && `${world!.say("level")} ${levels[0]}${levels[1] > levels[0] ? `–${levels[1]}` : ""}`, here > 1 && t("infoHere", { count: `~${here}` })].filter(Boolean).join(" · ");
+  };
   const STATUS: Record<string, TextKey> = { done: "statusDone", found: "statusFound", missing: "statusMissing", open: "statusOpen" };
-  const spotRow = (one: Spot, place = true, note = "") => {
+  const spotRow = (one: Spot, place = true, note = crowd(one), end: ReactNode = null) => {
     const s = status?.(one);
     return (
       <li key={one.id}>
@@ -363,6 +396,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
             {spotName(one)}
             <small>{[note, place && world?.placeOf(one), items ? one.items.map(items.name).filter((name) => name !== one.name).join(", ") : ""].filter(Boolean).join(" · ")}</small>
           </span>
+          {end}
           {s === "done" && <i className="icon icon-checkmark" role="img" aria-label={t("statusDone")} />}
           {s === "found" && <em>{t("statusFound")}</em>}
         </button>
@@ -388,28 +422,30 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
               if (query) setQuery("");
               else e.currentTarget.blur();
             } else if (e.key === "Enter" && found) {
-              if (found.crops.length) showCrop(found.crops[0]);
+              if (found.items.length) hunt(found.items[0].item);
               else if (found.spots.length) flyTo(found.spots[0]);
             } else return;
             e.preventDefault();
             e.stopPropagation();
           }} />
-        {crop && items && (
-          <p className="crop"><span><Picture items={items} id={crop.item} /></span> <span>{t("mapGrows", { item: items.name(crop.item), count: (gathered?.[crop.item] ?? 0).toLocaleString(locale) })}</span> <button type="button" className="text-button" onClick={() => setCrop(null)}>{t("mapHide")}</button></p>
-        )}
       </section>
       {found ? (
         <section className="choices">
-          {found.crops.length > 0 && (
+          {found.items.length > 0 && (
             <>
-              <h3>{t("mapGather")}</h3>
-              <ul>{found.crops.map((id) => (
-                <li key={id}><button type="button" aria-pressed={crop?.item === id} onClick={() => showCrop(id)}><span className="tile"><Picture items={items!} id={id} /></span><span>{items!.name(id)}</span><b>{gathered![id].toLocaleString(locale)}</b></button></li>
+              <h3>{t("mapItems")}</h3>
+              <ul>{found.items.map(({ item, sources }) => (
+                <li key={item}>
+                  <button type="button" onClick={() => hunt(item)}>
+                    <span className="tile" data-rarity={items!.rarity({ id: item })}><Picture items={items!} id={item} /></span>
+                    <span>{items!.name(item)}<small>{[...sources.slice(0, 3).map(({ id }) => sourceName(id)), sources.length > 3 && `+${sources.length - 3}`].filter(Boolean).join(", ")}</small></span>
+                  </button>
+                </li>
               ))}</ul>
             </>
           )}
           {found.spots.length > 0 && <><h3>{t("mapPlaces")}</h3><ul className="spots">{found.spots.map((one) => spotRow(one))}</ul></>}
-          {!found.crops.length && !found.spots.length && <p className="quiet">{t("noMatches")}</p>}
+          {!found.items.length && !found.spots.length && <p className="quiet">{t("noMatches")}</p>}
         </section>
       ) : (
         <>
@@ -455,6 +491,14 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
                 <ul className="layers">{world.layers.filter((l) => l.group === group).map((l) => layerRow(l))}</ul>
               </div>
             ))}
+            {items && from && (
+              <div className="layer-group">
+                <h3>{t("huntVeins")}</h3>
+                <ul className="ores">{[...from.ores].sort((a, b) => items.name(a).localeCompare(items.name(b), locale)).map((id) => (
+                  <li key={id}><button type="button" onClick={() => hunt(id)}><span><Picture items={items} id={id} /></span>{items.name(id)}</button></li>
+                ))}</ul>
+              </div>
+            )}
           </section>
           {status && <>{load(true)}<section><button type="button" className="text-button" onClick={() => { forgetProgress(); setSelected(null); }}>{t("mapForget")}</button></section></>}
         </>
@@ -462,8 +506,44 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     </>
   );
 
+  const hunting = view.kind === "hunt" && world && items && quarry && (() => {
+    const finds = quarry.finds.filter(({ spot: one }) => only?.has(one.id) && !(onlyMissing && status?.(one) === "done"));
+    return (
+      <>
+        {head(items.name(quarry.item))}
+        <section className="hunt choices">
+          <p className="hunt-item"><span className="tile" data-rarity={items.rarity({ id: quarry.item })}><Picture items={items} id={quarry.item} /></span>{items.about(quarry.item)}</p>
+          <ul className="layers">
+            {quarry.sources.map(({ id, count: many, best }) => {
+              const on = !view.off.includes(id), layer = world.layers.find((l) => l.id === id);
+              return (
+                <li key={id} data-off={!on || undefined}>
+                  <button type="button" className="layer" aria-pressed={on} onClick={() => { void play("click"); setView({ ...view, off: on ? [...view.off, id] : view.off.filter((one) => one !== id) }); }}>
+                    {layer ? <Mark layer={layer} /> : <span className="mark is-squares" />}
+                    <span>{sourceName(id)}{best !== null && best < 99.95 && <small>{t("huntUpTo", { chance: odds(best, locale) })}</small>}</span>
+                    <b>{many.toLocaleString(locale)}</b>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {quarry.sources.some(({ id }) => id === "vein") && <p className="quiet">{t("huntDepth")}</p>}
+          <button type="button" className="text-button" onClick={() => { void play("back"); setView(HOME); }}>{t("huntEnd")}</button>
+        </section>
+        {finds.length > 0 && (
+          <section className="choices">
+            <h3>{t("huntBest")}</h3>
+            {finds.some(({ chance }) => chance === null || chance < 99.95) && <p className="quiet">{t("huntNote")}</p>}
+            <ul className="spots">{finds.slice(0, BEST).map(({ spot: one, chance }) => spotRow(one, true, crowd(one), chance !== null && <b>{odds(chance, locale)}</b>))}</ul>
+            {finds.length > BEST && <p className="quiet">{t("huntRest", { count: (finds.length - BEST).toLocaleString(locale) })}</p>}
+          </section>
+        )}
+      </>
+    );
+  })();
+
   return (
-    <section className="map" aria-label={t("world")} data-panel={panel || undefined}>
+    <section className="map" aria-label={t("world")} data-panel={panel || undefined} style={{ "--icons": `url("${mapUrl("icons.webp")}")` } as CSSProperties}>
       <canvas ref={back} className="map-ground" />
       <canvas ref={front} className="map-front" tabIndex={0} role="application" aria-label={t("mapHelp")} />
       <div className="map-edge" />
@@ -489,14 +569,15 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       <p ref={readout} className="map-readout" aria-hidden />
       {spot && world && (
         <div ref={tip} className="map-tip" data-pinned={selected ? "" : undefined} data-wide={opened !== null || spot.items.length > 0 || !!detail?.loot.length || !!detail?.own.length || !!detail?.pages.length || !!detail?.fish.length || undefined} role={selected ? "dialog" : "tooltip"} aria-label={spotName(spot)}>
-          <header><Mark layer={spot.layer} /><div><h2>{spotName(spot)}</h2><p>{[spotName(spot) !== layerName(spot.layer) && layerName(spot.layer), detail?.level && `${world.say("level")} ${detail.level}`, world.placeOf(spot)].filter(Boolean).join(" · ")}</p></div>{selected && <button type="button" className="tip-close" aria-label={t("close")} onClick={() => { void play("back"); setSelected(null); setHovered(null); }}>×</button>}</header>
-          {status && <p className="spot-status" data-status={status(spot)}>{t(STATUS[status(spot)])}</p>}
+          <header><Mark layer={spot.layer} /><div><h2>{spotName(spot)}</h2><p>{[spotName(spot) !== layerName(spot.layer) && layerName(spot.layer), !isCrowd(spot.layer) && detail?.levels && `${world.say("level")} ${detail.levels[0]}`, crowd(spot), world.placeOf(spot)].filter(Boolean).join(" · ")}</p></div>{selected && <button type="button" className="tip-close" aria-label={t("close")} onClick={() => { void play("back"); setSelected(null); setHovered(null); }}>×</button>}</header>
+          {hunted !== null && items && chanceAt.has(spot.id) && <p className="place-lock"><span><Picture items={items} id={hunted} /></span>{items.name(hunted)}{chanceAt.get(spot.id) !== null && <b>{odds(chanceAt.get(spot.id)!, locale)}</b>}</p>}
+          {status && (spot.layer.group !== "foes" && spot.layer.group !== "way") && <p className="spot-status" data-status={status(spot)}>{t(STATUS[status(spot)])}</p>}
           {(() => {
             const level = world.land.shroudAt(spot.x, spot.v);
             return level > flame && level <= 10 ? <p className="spot-warn">{t("mapTooDeadly", { level })}</p> : null;
           })()}
           <div ref={body} className="place-body">
-            <PlaceCard spot={spot} detail={detail} items={items} full={!!selected} opened={selected && opened} locale={locale} t={t} onItem={(id) => { void play(id === null ? "back" : "click"); setOpened(id); body.current?.scrollTo(0, 0); }}
+            <PlaceCard onHunt={(id) => hunt(id)} spot={spot} detail={detail} items={items} full={!!selected} opened={selected && opened} locale={locale} t={t} onItem={(id) => { void play(id === null ? "back" : "click"); setOpened(id); body.current?.scrollTo(0, 0); }}
               near={around.length > 0 && (
                 <section className="choices"><h3>{t("infoNear")}</h3><ul className="spots">{around.map(({ spot: one, far }) => spotRow(one, false, `${Math.round(far)} m`))}</ul></section>
               )} />
@@ -517,13 +598,13 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       )}
       <button type="button" className="map-filter hint" aria-expanded={panel} onClick={() => { void play("click"); change({ panel: !panel }); }}>
         <Key>2</Key> <span>{world?.say("filter") ?? ""}</span>
-        <small>{t("mapHidden", { count: world ? world.layers.length - shownSet.size : 0 })}</small>
+        <small>{hunted !== null && items ? t("huntOnly", { item: items.name(hunted) }) : t("mapHidden", { count: world ? world.layers.length - shownSet.size : 0 })}</small>
       </button>
       {panel && (
         <aside ref={side} className="map-side gear">
           <div className="gold-panel">
             <div className="gold-scroll" ref={scroll} tabIndex={-1}>
-              {view.kind === "home" || !world ? home : view.kind === "region" ? (
+              {view.kind === "home" || !world ? home : view.kind === "hunt" ? hunting : view.kind === "region" ? (
                 <>
                   {head(world.regionName(view.region))}
                   {shares && <section className="map-progress"><p className="big-share"><b>{percent(shares.get(view.region) ?? 0, locale)}</b> <span>{t("mapExplored")}</span></p><meter min={0} max={1} value={shares.get(view.region) ?? 0} aria-label={t("mapExplored")} /></section>}
@@ -538,7 +619,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
                   })}
                 </>
               ) : (
-                <LayerList key={`${view.layer.id} ${view.region}`} title={head} t={t} world={world} name={layerName(view.layer)} region={view.region}
+                <LayerList key={`${view.layer.id} ${view.region}`} crowded={view.layer.group === "foes" || view.layer.group === "way"} title={head} t={t} world={world} name={layerName(view.layer)} region={view.region}
                   spots={inOrder((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status, world)}
                   sum={status ? tally((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status) : null}
                   hides={onlyMissing && status && !forced.includes(view.layer.id) ? (one) => !isLeft(one, status) : null} row={spotRow} />
@@ -566,7 +647,9 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   );
 };
 
-const LayerList = ({ title, t, world, name, region, spots, sum, hides, row }: {
+const LayerList = ({ crowded, title, t, world, name, region, spots, sum, hides, row }: {
+  /** Nothing a save would be expected to know. */
+  crowded: boolean;
   title: (title: ReactNode) => ReactNode;
   t: T;
   world: World;
@@ -584,7 +667,7 @@ const LayerList = ({ title, t, world, name, region, spots, sum, hides, row }: {
     <>
       {title(name)}
       <section className="choices">
-        <p>{[region && world.regionName(region), sum?.of ? t("mapFound", { have: sum.have, of: sum.of }) : t("mapUntracked", { count: spots.length })].filter(Boolean).join(" · ")}</p>
+        <p>{[region && world.regionName(region), sum?.of ? t("mapFound", { have: sum.have, of: sum.of }) : t(crowded ? "huntPlaces" : "mapUntracked", { count: spots.length.toLocaleString(document.documentElement.lang || "en") })].filter(Boolean).join(" · ")}</p>
         <ul className="spots">{listed.slice(0, most).map((one) => row(one, !region))}</ul>
         {listed.length > most && <button type="button" className="text-button" onClick={() => setMost(most + ROWS)}>{t("moreItems", { count: listed.length - most })}</button>}
       </section>

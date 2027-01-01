@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { readMapLink } from "../ui/WorldMap";
-import { Details, GRID, Land, WORLD, World, YIELD_GRID, closeBy, readYield, type Detail, type Spot } from "./data";
+import { Details, GRID, ICON_ROWS, Land, Sources, WORLD, World, YIELD_GRID, blend, closeBy, readCrates, readYield, type Detail, type Spot } from "./data";
 import { explored, inOrder, isLeft, judge, readKnowledge, readProgress, tally } from "./progress";
 
 const folder = join(__dirname, "../../public/map");
 const json = (name: string) => JSON.parse(readFileSync(join(folder, name), "utf8"));
 const data = json("data.json");
-const locales = readdirSync(folder).filter((f) => f.endsWith(".json") && !["data.json", "res.json"].includes(f));
+const locales = readdirSync(folder).filter((f) => f.endsWith(".json") && !["data.json", "res.json", "drops.json"].includes(f));
 
 // Land without its pictures: the west half is region 2, the east half region 5,
 // and the outermost squares lie outside the world.
@@ -56,6 +56,7 @@ describe("the map's places", () => {
   });
   it("has a picture for every marker and item", () => {
     for (const layer of world.layers) if (layer.icon !== undefined) expect(data.art[layer.icon], layer.id).toBeTruthy();
+    expect(Math.ceil(data.art.length / 10)).toBe(ICON_ROWS);
     const items = JSON.parse(readFileSync(join(folder, "../items/data.json"), "utf8")).items;
     for (const spot of world.spots) for (const id of spot.items) expect(items[id], `${spot.name} ${id}`).toBeTruthy();
   });
@@ -65,13 +66,15 @@ describe("the map's places", () => {
   });
   it("reads where things grow", () => {
     expect([...readYield(Uint8Array.from([5, 2, 0x80 | 44, 2, 1]))]).toEqual([[5, 2], [305, 1]]);
-    const gathered: Record<string, number> = json("res.json");
-    const files = readdirSync(join(folder, "res"));
-    expect(files.length).toBe(Object.keys(gathered).length);
-    for (const [item, count] of Object.entries(gathered)) {
-      const cells = readYield(readFileSync(join(folder, "res", `${item}.bin`)));
-      expect([...cells.values()].reduce((a, b) => a + b, 0), item).toBe(count);
-      expect([...cells.keys()].at(-1), item).toBeLessThan(YIELD_GRID * YIELD_GRID);
+    const all = json("res.json");
+    for (const [folderName, counts] of [["res", all.gather], ["vein", all.veins]] as [string, Record<string, number>][]) {
+      expect(readdirSync(join(folder, folderName)).length).toBe(Object.keys(counts).length);
+      for (const [item, count] of Object.entries(counts)) {
+        const cells = readYield(readFileSync(join(folder, folderName, `${item}.bin`)));
+        // Veins are counted by the square, the rest by the piece.
+        expect(folderName === "vein" ? cells.size : [...cells.values()].reduce((a, b) => a + b, 0), item).toBe(count);
+        expect([...cells.keys()].at(-1), item).toBeLessThan(YIELD_GRID * YIELD_GRID);
+      }
     }
   });
 });
@@ -120,9 +123,9 @@ describe("what a place's card says", () => {
     expect(wood.filter((d) => d.own.some(({ item }) => names[items[item].n] === "Pearl")).length).toBe(99);
   });
   it("knows how strong the bosses are", () => {
-    const level = (name: string) => details.of(world.at("boss").find((s) => s.name.startsWith(name))!).level;
+    const level = (name: string) => details.of(world.at("boss").find((s) => s.name.startsWith(name))!).levels?.[0];
     expect([level("Vorgoth"), level("Fell Dragon")]).toEqual([48, 32]);
-    for (const spot of world.at("boss")) expect(details.of(spot).level ?? 1).toBeLessThanOrEqual(50);
+    for (const spot of world.at("boss")) expect(details.of(spot).levels?.[1] ?? 1).toBeLessThanOrEqual(50);
   });
   it("tracks every special chest, and leaves the random ones open", () => {
     const status = judge({ world: { known: Uint32Array.of(1) } })!;
@@ -196,5 +199,61 @@ describe("progress from saves", () => {
     expect(places.map((one) => isLeft(one, status))).toEqual([false, true, true, false, false, true]);
     expect(isLeft({ ...places[3], layer: { id: "altar" } } as Spot, status)).toBe(true);
     expect(inOrder(list, status, world).map(status)).toEqual(["missing", "found", "found", "open", "done", "done"]);
+  });
+});
+
+describe("where an item can be found", () => {
+  const facts = json("lore/data.json");
+  const drops = json("drops.json");
+  const cells = readCrates(readFileSync(join(folder, "drops.bin")));
+  const gathered = json("res.json");
+  const items = JSON.parse(readFileSync(join(folder, "../items/data.json"), "utf8")).items;
+  const names = JSON.parse(readFileSync(join(folder, "../items/en.json"), "utf8")).text;
+  const sources = new Sources(world, facts, gathered, { ...drops, cells });
+  const named = (name: string) => [...sources.items].filter((id) => names[items[id].n] === name);
+  const from = (name: string) => named(name).map(sources.of);
+  const kinds = (name: string) => new Set(from(name).flatMap((q) => q.sources.map((s) => s.id)));
+  const made = (tables: unknown[], spots: Record<number, unknown>) =>
+    new Sources(world, { about: {}, items: [7, 8], tables, spots } as never, { gather: {}, veins: {} }, { items: [], tables: [], cells: [] });
+
+  it("knows every item it names", () => {
+    expect(sources.items.size).toBeGreaterThan(1000);
+    for (const id of sources.items) expect(items[id], String(id)).toBeTruthy();
+  });
+  it("finds a source for each of them, with chances that can be", () => {
+    for (const id of sources.items) {
+      const { sources: kinds, finds, crates } = sources.of(id);
+      expect(kinds.length, String(id)).toBeGreaterThan(0);
+      for (const { chance } of finds) if (chance !== null) expect(chance > 0 && chance <= 100, `${id} ${chance}`).toBe(true);
+      for (const { count, best } of kinds) expect(count > 0 && (best === null || (best > 0 && best <= 100)), String(id)).toBe(true);
+      if (crates) expect([...crates.keys()].every((cell) => cell < YIELD_GRID * YIELD_GRID)).toBe(true);
+    }
+  });
+  it("reads a crate table for each set of crates", () => {
+    expect(cells.length).toBe(drops.tables.length);
+    expect(cells.reduce((sum, one) => sum + [...one.values()].reduce((a, b) => a + b, 0), 0)).toBe(27856);
+  });
+  it("covers chests, enemies, fish, barrels, veins and what grows", () => {
+    expect(kinds("Copper Ore")).toContain("vein");
+    expect(kinds("Celestium Ore")).toContain("crate");
+    expect(kinds("Pearl")).toContain("chestwood");
+    expect(kinds("Direwolf Head")).toContain("boss");
+    for (const id of ["gather", "vein", "crate", "boss", "chestgold", "chestsilver", "chestwood", "fish", "fell", "wildlife", "gear"] as const)
+      expect([...sources.items].some((item) => sources.of(item).sources.some((s) => s.id === id)), id).toBe(true);
+  });
+  it("adds chances up to that of at least one", () => {
+    const [a, b, c] = world.spots;
+    const two = made([{ own: [[0, 50, 1, 1]], pools: [{ n: [1, 2], goods: [[0, 20, 1, 1]] }, { n: [1, 1], gear: [1] }] }, { own: [[0, 10, 1, 1]] }], { [a.id]: { table: 0 }, [b.id]: { foes: [[1, 2], [-1, 1]], here: 3 } });
+    // Half from the chest itself, 20 or 36 percent of one or two draws from the rest.
+    expect(two.of(7).finds.map(({ spot, chance }) => [spot.id, chance && Math.round(chance * 10) / 10])).toEqual([[a.id, 64], [b.id, 18.7]]);
+    expect(two.of(8).finds).toEqual([{ spot: a, chance: null }]);
+    expect(two.of(8).finds.some(({ spot }) => spot === c)).toBe(false);
+  });
+  it("blends squares without one kind drowning the other", () => {
+    expect([...blend([new Map([[1, 4], [2, 2]]), new Map([[2, 90], [3, 9]])])]).toEqual([[1, 1], [2, 1], [3, 0.1]]);
+  });
+  it("lists what one of a group leaves behind", () => {
+    const details = new Details({ about: {}, items: [7], tables: [{ own: [[0, 50, 1, 2]] }, { own: [[0, 10, 2, 5]] }], spots: { 0: { foes: [[0, 1], [1, 1]], here: 2, levels: [3, 5], night: 1 } } } as never, []);
+    expect(details.of(world.spots[0])).toMatchObject({ own: [{ item: 7, chance: 30, min: 1, max: 5 }], here: 2, levels: [3, 5], night: true });
   });
 });
