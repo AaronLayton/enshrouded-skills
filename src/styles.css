@@ -487,6 +487,12 @@ meter::-moz-meter-bar { background: linear-gradient(#ffe6a0, #d9a441); }
 .map-hour { display: flex; align-items: center; gap: calc(16 * var(--px)); white-space: nowrap; }
 .map-hour input { width: calc(240 * var(--px)); accent-color: #e8c46c; cursor: pointer; }
 .map-march { display: none; }
+/* The voxel world covers the map, which waits below it as it was. */
+.map-voxels { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; border: 0; background: #14161b; }
+.map[data-voxels] > :not(.map-voxels, .map-leave) { visibility: hidden; }
+.map-leave { position: absolute; z-index: 5; top: calc(50 * var(--px)); left: calc(62 * var(--px)); font-size: calc(33 * var(--px)); text-shadow: 0 0 calc(7 * var(--px)) #000, 0 0 calc(3 * var(--px)) #000, 0 1px 2px #000; }
+.map-leave button { color: #f1ede2; text-shadow: 0 0 calc(9 * var(--px)) #000, 0 0 calc(5 * var(--px)) #000, 0 0 2px #000; }
+.map-leave button:hover { color: #fff; }
 .map[data-relief] .map-front { cursor: grab; }
 .map[data-relief] .map-front:active { cursor: grabbing; }
 .map-people { position: absolute; top: calc(50 * var(--px)); left: calc(62 * var(--px)); display: grid; grid-template-columns: auto auto; justify-content: start; row-gap: calc(28 * var(--px)); font-size: calc(33 * var(--px)); text-shadow: 0 0 calc(7 * var(--px)) #000, 0 0 calc(3 * var(--px)) #000; }
@@ -571,8 +577,6 @@ meter::-moz-meter-bar { background: linear-gradient(#ffe6a0, #d9a441); }
 .map-menu button { padding: calc(12 * var(--px)) calc(20 * var(--px)); text-align: left; }
 .map-menu button:focus { background: rgb(232 196 108 / 0.16); }
 .map-menu button:focus-visible { outline-offset: calc(-3 * var(--px)); }
-.map-menu button[aria-disabled="true"] { color: #8f8a86; cursor: default; }
-.map-menu small { display: block; color: #a8a297; font-size: calc(25 * var(--px)); font-style: italic; }
 .map-tip[data-wide] { width: calc(760 * var(--px)); max-width: none; }
 .map-tip > * { flex: none; }
 .map-tip > .place-body { flex: 0 1 auto; display: grid; gap: calc(18 * var(--px)); min-height: 0; overflow: hidden; }

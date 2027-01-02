@@ -268,6 +268,7 @@ export const App = () => {
         else if (letter === "1") map.current?.people();
         else if (letter === "2") map.current?.panel();
         else if (letter === "3") map.current?.relief();
+        else if (letter === "4") map.current?.voxels();
         else if (letter === "G") map.current?.walk();
         else if (letter === "+" || letter === "=") map.current?.zoom(1);
         else if (letter === "-") map.current?.zoom(-1);

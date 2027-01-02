@@ -13,7 +13,9 @@ import type { TextKey } from "../i18n";
 import type { T } from "./Hud";
 import { Picture } from "./ItemInfo";
 import { LoadSave } from "./LoadSave";
+import { HAS_VOXELS, placeOf } from "../map/viewer";
 import { MapMenu, type MenuSpot } from "./MapMenu";
+import { Voxels } from "./Voxels";
 import { PlaceCard } from "./PlaceCard";
 import { Key } from "./bits";
 
@@ -47,15 +49,21 @@ const readSettings = (): Settings => {
 };
 
 /** A place in the address: metres east and north, the zoom, and a waypoint. */
-export type MapLink = Pose & { pin: boolean; relief: boolean };
+export type MapLink = Pose & { pin: boolean; relief: boolean; voxels: boolean };
 export const readMapLink = (params: URLSearchParams): MapLink | null => {
   const [x, z, zoom = 8] = (params.get("map") ?? "").split(",").map(Number);
-  const relief = params.has("3d");
-  if (![x, z, zoom].every(Number.isFinite) || !params.get("map")) return relief ? { x: WORLD / 2, v: WORLD / 2, zoom: 0, pin: false, relief } : null;
-  return { x, v: WORLD - z, zoom, pin: params.has("pin"), relief };
+  const relief = params.has("3d"), voxels = HAS_VOXELS && params.has("voxels");
+  if (![x, z, zoom].every(Number.isFinite) || !params.get("map")) return relief || voxels ? { x: WORLD / 2, v: WORLD / 2, zoom: 0, pin: false, relief, voxels } : null;
+  return { x, v: WORLD - z, zoom, pin: params.has("pin"), relief, voxels };
 };
 const mapLink = (x: number, v: number, zoom: number, pin: boolean, relief: boolean) =>
   `${location.origin}/?map=${Math.round(x)},${Math.round(WORLD - v)},${Number(zoom.toFixed(1))}${pin ? "&pin" : ""}${relief ? "&3d" : ""}`;
+
+/** In the voxel world the keys can only lead back out of it. */
+const VOXELS_ONLY = (leave: () => void): MapHandle => {
+  const none = () => {};
+  return { zoom: none, search: none, recenter: none, panel: none, people: none, locate: none, relief: none, walk: none, voxels: leave, back: () => (leave(), true) };
+};
 
 /** Close enough to a waypoint to mean it. */
 const isMarked = (waypoint: { x: number; v: number } | null, at: { x: number; v: number }) => !!waypoint && Math.hypot(waypoint.x - at.x, waypoint.v - at.v) < 24;
@@ -84,7 +92,7 @@ const Mark = ({ layer }: { layer: Layer }) => {
   return <span className="mark" data-disc={layer.disc?.toLowerCase()}><i style={layer.disc ? { maskPosition: cell } : { backgroundPosition: cell }} /></span>;
 };
 
-export type MapHandle = { zoom: (direction: 1 | -1) => void; search: () => void; recenter: () => void; panel: () => void; people: () => void; back: () => boolean; locate: () => void; relief: () => void; walk: () => void };
+export type MapHandle = { zoom: (direction: 1 | -1) => void; search: () => void; recenter: () => void; panel: () => void; people: () => void; back: () => boolean; locate: () => void; relief: () => void; voxels: () => void; walk: () => void };
 
 type Props = {
   ref?: Ref<MapHandle>;
@@ -122,6 +130,10 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   // The same places over a flat map, or over the land itself.
   const [relief, setRelief] = useState(link?.relief ?? false);
   const [walking, setWalking] = useState(false);
+  // Or the game's own voxels, over a map that waits below.
+  const [voxels, setVoxels] = useState<{ at: { x: number; v: number } | null } | null>(link?.voxels ? { at: link.zoom ? placeOf(link) : null } : null);
+  const eye = useRef<() => { x: number; v: number } | null>(() => null);
+  const still = paused || !!voxels;
   const [hour, setHour] = useState(16.8);
   const stay = useRef<Pose | null>(link?.zoom ? link : null);
   const searchId = useId();
@@ -256,7 +268,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     }
     stage.current = map;
     map.resize();
-    map.paused = paused;
+    map.paused = still;
     if (stay.current) map.go(stay.current, true);
     if (world) map.setArt(world.art);
     if (map instanceof MapStage) map.load().catch(() => toast(t("mapError")));
@@ -289,7 +301,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const sizer = useRef(() => {});
   useLayoutEffect(() => sizer.current(), [panel]);
   useEffect(() => stage.current?.set(scene), [scene]);
-  useEffect(() => void (stage.current && (stage.current.paused = paused)), [paused]);
+  useEffect(() => void (stage.current && (stage.current.paused = still)), [still]);
   useEffect(() => {
     if (world) stage.current?.setArt(world.art);
   }, [world]);
@@ -344,6 +356,22 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     setFailed(false);
     setRelief(!relief);
   };
+  const enterVoxels = (at: { x: number; v: number } | null) => {
+    void play("select");
+    setHovered(null);
+    setVoxels({ at });
+  };
+  const leaveVoxels = () => {
+    void play("back");
+    const at = eye.current();
+    setVoxels(null);
+    if (at) stage.current?.go({ ...at, zoom: Math.max(6, stage.current.pose.zoom) }, true);
+    front.current?.focus({ preventScroll: true });
+  };
+  const switchVoxels = () => {
+    if (voxels) leaveVoxels();
+    else if (HAS_VOXELS) enterVoxels(stage.current ? placeOf(stage.current.pose) : null);
+  };
   const walk = () => {
     if (!(stage.current instanceof ReliefStage)) return;
     void play("select");
@@ -351,8 +379,9 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     front.current!.focus({ preventScroll: true });
   };
 
-  useImperativeHandle(ref, () => ({
+  useImperativeHandle(ref, () => voxels ? VOXELS_ONLY(leaveVoxels) : ({
     relief: switchRelief,
+    voxels: switchVoxels,
     walk,
     zoom: (direction) => {
       stage.current?.zoom(direction > 0 ? 1.6 : 1 / 1.6);
@@ -375,7 +404,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       else return false;
       return true;
     },
-  }), [panel, waypoint, selected, opened, view, relief, walking]);
+  }), [panel, waypoint, selected, opened, view, relief, walking, voxels]);
 
   // ---- the panel
 
@@ -597,10 +626,12 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   })();
 
   return (
-    <section className="map" aria-label={t("world")} data-panel={panel || undefined} data-relief={relief || undefined} style={{ "--icons": `url("${mapUrl("icons.webp")}")` } as CSSProperties}>
+    <section className="map" aria-label={t("world")} data-panel={panel || undefined} data-relief={relief || undefined} data-voxels={voxels ? "" : undefined} style={{ "--icons": `url("${mapUrl("icons.webp")}")` } as CSSProperties}>
       <canvas key={relief ? "land" : "flat"} ref={back} className="map-ground" />
       <canvas key={relief ? "over land" : "over flat"} ref={front} className="map-front" tabIndex={0} role="application" aria-label={t(relief ? "reliefHelp" : "mapHelp")} />
       <div className="map-edge" />
+      {voxels && <Voxels at={voxels.at} t={t} onLeave={leaveVoxels} eye={eye} />}
+      {voxels && <div className="map-leave"><button type="button" className="hint" onClick={leaveVoxels}><Key>4</Key> {t(relief ? "mapRelief" : "mapFlat")}</button></div>}
       {!world && !failed && <p className="map-wait">{t("mapLoading")}</p>}
       {failed && <p className="map-wait">{t("glError")}</p>}
       {world && (
@@ -656,6 +687,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       </button>
       <div className="map-modes">
         <button type="button" className="hint" aria-pressed={relief} onClick={switchRelief}><Key>3</Key> {t(relief ? "mapFlat" : "mapRelief")}</button>
+        {HAS_VOXELS && <button type="button" className="hint" aria-pressed={false} onClick={switchVoxels}><Key>4</Key> {t("mapVoxels")}</button>}
         {relief && !failed && <button type="button" className="hint" aria-pressed={walking} onClick={walk}><Key>G</Key> {t(walking ? "mapFly" : "mapWalk")}</button>}
         {relief && !failed && <label className="map-hour"><span>{t("mapHour")}</span><input type="range" min={0} max={24} step={0.1} value={hour} aria-valuetext={`${Math.floor(hour) % 24}:00`} onChange={(e) => setHour(Number(e.target.value))} /></label>}
       </div>
@@ -690,7 +722,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
         </aside>
       )}
       {menu && (
-        <MapMenu key={`${menu.left} ${menu.top}`} at={menu} marked={isMarked(waypoint, menu)} t={t} onWaypoint={() => markSpot({ x: menu.x, v: menu.v })}
+        <MapMenu key={`${menu.left} ${menu.top}`} at={menu} marked={isMarked(waypoint, menu)} t={t} onWaypoint={() => markSpot({ x: menu.x, v: menu.v })} onVoxels={HAS_VOXELS ? () => enterVoxels({ x: menu.x, v: menu.v }) : null}
           onClose={(done) => { setMenu(null); if (done) front.current?.focus({ preventScroll: true }); }} />
       )}
       <div className="legend">

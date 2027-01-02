@@ -2,10 +2,10 @@ import { axes, heightsOf, squares } from "./relief";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { readMapLink } from "../ui/WorldMap";
 import { Details, GRID, ICON_ROWS, Land, Sources, WORLD, World, YIELD_GRID, blend, closeBy, readCrates, readYield, type Detail, type Spot } from "./data";
-import { viewerRuns, viewerUrl } from "./viewer";
+import { lookedAt, placeOf, viewerUrl } from "./viewer";
 import { explored, inOrder, isLeft, judge, readKnowledge, readProgress, tally } from "./progress";
 
 const folder = join(__dirname, "../../public/map");
@@ -152,7 +152,7 @@ describe("what a place's card says", () => {
 describe("links to a spot", () => {
   const read = (query: string) => readMapLink(new URLSearchParams(query));
   it("reads metres, zoom and a waypoint", () => {
-    expect(read("map=3782,1335,2&pin")).toEqual({ x: 3782, v: WORLD - 1335, zoom: 2, pin: true, relief: false });
+    expect(read("map=3782,1335,2&pin")).toEqual({ x: 3782, v: WORLD - 1335, zoom: 2, pin: true, relief: false, voxels: false });
     expect(read("map=100,200")).toMatchObject({ zoom: 8, pin: false });
     expect(read("map=100,200,4&3d")).toMatchObject({ x: 100, zoom: 4, relief: true });
     expect(read("3d")).toMatchObject({ zoom: 0, relief: true });
@@ -162,24 +162,17 @@ describe("links to a spot", () => {
   });
 });
 
-describe("the local voxel viewer", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
+describe("the voxel world", () => {
+  it("opens at the place in the game's metres, or shows everything from far off", () => {
+    expect(viewerUrl(placeOf({ x: 3782, v: WORLD - 1335, zoom: 6 }))).toBe("/world3d/world.html?embed&x=3782&z=1335");
+    expect(viewerUrl(placeOf({ x: 3782, v: WORLD - 1335, zoom: 0.5 }))).toBe("/world3d/world.html?embed");
   });
-  it("opens at the place in the game's metres", () => {
-    expect(viewerUrl(3782, WORLD - 1335)).toBe("http://127.0.0.1:8765/world.html?x=3782&z=1335");
-    expect(viewerUrl(99.6, 0.2)).toBe(`http://127.0.0.1:8765/world.html?x=100&z=${WORLD}`);
-  });
-  it("is asked again only after a few seconds", async () => {
-    vi.useFakeTimers();
-    const ask = vi.fn().mockRejectedValueOnce(new TypeError("refused")).mockResolvedValue({});
-    vi.stubGlobal("fetch", ask);
-    expect([await viewerRuns(), await viewerRuns()]).toEqual([false, false]);
-    expect(ask).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(6000);
-    expect(await viewerRuns()).toBe(true);
-    expect(ask).toHaveBeenCalledTimes(2);
+  it("leads back to the place that was looked at", () => {
+    // three.js keeps the backward direction in the third column.
+    const eye = (x: number, y: number, z: number, back: [number, number, number]) => ({ position: { x, y, z }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, ...back, 0, x, y, z, 1] } });
+    expect(lookedAt(eye(3782, 900, -1335 + 170, [0, 0.5, 0.8]))).toEqual({ x: 3782, v: WORLD - 1335 });
+    expect(lookedAt(eye(3782, 6500, -1335, [0, 0.5, 0.8]))).toBeNull();
+    expect(lookedAt(undefined)).toBeNull();
   });
 });
 

@@ -37,6 +37,7 @@ The skill tree, character screens and world map from [Enshrouded](https://enshro
 | On the map, right click a kind in the list | Show only that kind, and again to go back |
 | On the map: 1 / 2 / C | People & places, markers, recenter |
 | On the map: 3 / G | 3D land or flat map, walk or fly |
+| On the map: 4 | The voxel world and back, where its data is at hand |
 | In 3D | Drag to move, right-drag to turn, W A S D, Q / E; on foot Shift runs and Space jumps |
 | On the chests | Drag to move or combine, Shift-click to send to the other open chest, Z / Y to undo and redo, ← → to turn the plan, C to show all of it |
 | F / T / C / R / P | Search, whole tree, share, reset, settings |
@@ -87,6 +88,7 @@ npm run build
 | `src/share`, `api` | Links in and out |
 | `tools/build-assets.py` | Packs textures and sounds taken from an installed copy of the game |
 | `tools/build-items.py` | Turns unpacked item and enhancement records, and the game's item pictures, into `public/items` |
+| `tools/voxels.ts` | Shows the voxel world under `/world3d/` while developing. It looks for `serve_viewer.py` in `../enshrouded-extract`, or in the folder named by `ENSHROUDED_EXTRACT`. That folder holds data unpacked from the game and is not part of this repository, and builds leave the mode out |
 | `tools/build-storage.py` | Turns unpacked item records into `public/items/storage.json`: how high each item stacks, and its kind |
 | `tools/build-figure.py` | Turns unpacked armour, face and hair models into `public/figure` |
 | `tools/build-map.py` | Turns unpacked terrain maps, markers and placed objects into `public/map` |

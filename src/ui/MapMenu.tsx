@@ -1,22 +1,22 @@
 // What a right-click on the map offers for the spot under the pointer.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { viewerRuns, viewerUrl } from "../map/viewer";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import type { T } from "./Hud";
 
 /** A place on the map, and where on the screen it was clicked. */
 export type MenuSpot = { x: number; v: number; left: number; top: number };
 
-export const MapMenu = ({ at, marked, t, onWaypoint, onClose }: {
+export const MapMenu = ({ at, marked, t, onWaypoint, onVoxels, onClose }: {
   at: MenuSpot;
   /** The waypoint is already here. */
   marked: boolean;
   t: T;
   onWaypoint: () => void;
+  /** Shows the place in the voxel world, where there is one. */
+  onVoxels: (() => void) | null;
   /** `done` when the keyboard should go back to the map. */
   onClose: (done: boolean) => void;
 }) => {
   const box = useRef<HTMLDivElement>(null);
-  const [runs, setRuns] = useState(false);
   const items = () => [...box.current!.querySelectorAll<HTMLElement>("[role=menuitem]")];
   const close = useRef(onClose);
   close.current = onClose;
@@ -28,18 +28,13 @@ export const MapMenu = ({ at, marked, t, onWaypoint, onClose }: {
     menu.style.top = `${Math.round(fit(at.top, height, innerHeight))}px`;
   });
   useEffect(() => {
-    let current = true;
     items()[0].focus({ preventScroll: true });
-    void viewerRuns().then((answer) => current && setRuns(answer));
     const stop = new AbortController();
     const away = (e: Event) => {
       if (!(e.target instanceof Node && box.current?.contains(e.target))) close.current(false);
     };
     for (const name of ["pointerdown", "wheel", "resize"]) addEventListener(name, away, { capture: true, passive: true, signal: stop.signal });
-    return () => {
-      current = false;
-      stop.abort();
-    };
+    return () => stop.abort();
   }, []);
 
   const key = (e: KeyboardEvent) => {
@@ -55,11 +50,7 @@ export const MapMenu = ({ at, marked, t, onWaypoint, onClose }: {
   return (
     <div ref={box} className="map-menu" role="menu" tabIndex={-1} onKeyDown={key} onContextMenu={(e) => e.preventDefault()} onPointerOver={(e) => (e.target as Element).closest<HTMLElement>("[role=menuitem]")?.focus()}>
       <button type="button" role="menuitem" tabIndex={-1} onClick={() => { onWaypoint(); onClose(true); }}>{t(marked ? "mapClearWaypoint" : "mapDropWaypoint")}</button>
-      <button type="button" role="menuitem" tabIndex={-1} aria-disabled={!runs} onClick={() => {
-        if (!runs) return;
-        open(viewerUrl(at.x, at.v), "_blank", "noopener");
-        onClose(true);
-      }}>{t("mapRender")}{!runs && <small>{t("mapRenderHint")}</small>}</button>
+      {onVoxels && <button type="button" role="menuitem" tabIndex={-1} onClick={() => { onClose(false); onVoxels(); }}>{t("mapRender")}</button>}
     </div>
   );
 };
