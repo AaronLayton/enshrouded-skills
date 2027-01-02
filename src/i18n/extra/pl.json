@@ -140,7 +140,6 @@
   "infoExtra": "{{chance}} szans na więcej: {{count}} z tych {{total}}",
   "infoRarer": "Tu rzadsze ({{count}})",
   "mapItems": "Przedmioty",
-  "group_foes": "Wrogowie i zwierzęta",
   "group_way": "Poruszanie się",
   "layer_jump": "Platformy do skoków",
   "layer_grapple": "Punkty zaczepienia linki",

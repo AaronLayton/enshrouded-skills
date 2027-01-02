@@ -140,7 +140,6 @@
   "infoExtra": "Шанс {{chance}} на большее: {{count}} из этих {{total}}",
   "infoRarer": "Здесь реже ({{count}})",
   "mapItems": "Предметы",
-  "group_foes": "Враги и животные",
   "group_way": "Передвижение",
   "layer_jump": "Прыжковые площадки",
   "layer_grapple": "Точки для крюка",

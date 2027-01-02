@@ -140,7 +140,6 @@
   "infoExtra": "{{chance}} 几率额外获得：以下 {{total}} 种中的 {{count}} 件",
   "infoRarer": "此处较少见（{{count}}）",
   "mapItems": "物品",
-  "group_foes": "敌人和动物",
   "group_way": "移动设施",
   "layer_jump": "跳跃平台",
   "layer_grapple": "抓钩点",

@@ -140,7 +140,6 @@
   "infoExtra": "โอกาส {{chance}} ที่จะได้เพิ่ม: {{count}} ชิ้นจาก {{total}} รายการนี้",
   "infoRarer": "พบที่นี่น้อยกว่า ({{count}})",
   "mapItems": "ไอเทม",
-  "group_foes": "ศัตรูและสัตว์",
   "group_way": "การเดินทาง",
   "layer_jump": "แท่นกระโดด",
   "layer_grapple": "จุดยิงตะขอเกี่ยว",

@@ -140,7 +140,6 @@
   "infoExtra": "{{chance}} ihtimalle fazlası: bu {{total}} eşyadan {{count}} tane",
   "infoRarer": "Burada daha nadir ({{count}})",
   "mapItems": "Eşyalar",
-  "group_foes": "Düşmanlar ve hayvanlar",
   "group_way": "Ulaşım",
   "layer_jump": "Zıplama platformları",
   "layer_grapple": "Kanca noktaları",

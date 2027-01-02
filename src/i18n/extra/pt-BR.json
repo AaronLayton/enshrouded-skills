@@ -140,7 +140,6 @@
   "infoExtra": "{{chance}} de chance de mais: {{count}} destes {{total}}",
   "infoRarer": "Menos comuns aqui ({{count}})",
   "mapItems": "Itens",
-  "group_foes": "Inimigos e animais",
   "group_way": "Locomoção",
   "layer_jump": "Plataformas de salto",
   "layer_grapple": "Pontos de gancho",

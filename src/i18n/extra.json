@@ -140,7 +140,6 @@
   "infoExtra": "{{chance}} chance of more: {{count}} of these {{total}}",
   "infoRarer": "Less common here ({{count}})",
   "mapItems": "Items",
-  "group_foes": "Enemies and animals",
   "group_way": "Getting around",
   "layer_jump": "Jump pads",
   "layer_grapple": "Grappling points",

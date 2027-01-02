@@ -140,7 +140,6 @@
   "infoExtra": "{{chance}} Chance auf mehr: {{count}} von diesen {{total}}",
   "infoRarer": "Hier seltener ({{count}})",
   "mapItems": "Gegenstände",
-  "group_foes": "Gegner und Tiere",
   "group_way": "Unterwegs",
   "layer_jump": "Sprungfelder",
   "layer_grapple": "Greifhaken-Punkte",

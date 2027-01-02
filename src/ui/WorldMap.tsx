@@ -21,8 +21,8 @@ const COVERS: Record<Cover, number> = { shown: 0, shaded: 0.5, hidden: 1 };
 const MAIN: readonly LayerId[] = ["altar", "spire", "shrine", "sanctum", "night", "obelisk", "forge", "balefire", "travel", "root", "halls", "vault", "dungeon", "lair", "tomb", "area", "boss", "npc"];
 const SETTINGS_KEY = "enshrouded-map";
 const SETTINGS_VERSION = 3;
-/** Thousands of these would bury the rest, so they wait until someone wants them. */
-const LATER: readonly LayerId[] = ["fell", "scavenger", "vukah", "drak", "hollow", "ancient", "wildlife", "respawn", "updraft", "jump", "grapple", "well", "fire", "puzzle"];
+/** So many that they would bury the rest, so they wait until someone wants them. */
+const LATER: readonly LayerId[] = ["respawn", "updraft", "jump", "grapple", "well", "fire", "puzzle"];
 type Settings = { hidden: LayerId[]; forced: LayerId[]; cover: Cover; onlyMissing: boolean; panel: boolean };
 const readSettings = (): Settings => {
   // What a save has not uncovered is hidden, like in the game, until someone lifts it.
@@ -141,14 +141,16 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const tallies = useMemo(() => (status ? new Map([...byLayer].map(([id, spots]) => [id, tally(spots, status)])) : null), [byLayer, status]);
   const total = useMemo(() => [...(tallies?.values() ?? [])].reduce<Tally>((sum, one) => ({ have: sum.have + one.have, of: sum.of + one.of }), { have: 0, of: 0 }), [tallies]);
 
-  const shownSet = useMemo(() => new Set((world?.layers ?? []).map((layer) => layer.id).filter((id) => !hidden.includes(id))), [world, hidden]);
+  // Ordinary enemies and animals only matter for what they drop: they come up when an item is looked for.
+  const listed = useMemo(() => (world?.layers ?? []).filter((layer) => layer.group !== "foes"), [world]);
+  const shownSet = useMemo(() => new Set(listed.map((layer) => layer.id).filter((id) => !hidden.includes(id))), [listed, hidden]);
   // Kinds with nothing left to get, or that no save tells about, drop out with the rest until one is asked for.
   const spent = useMemo(
     () => new Set(onlyMissing && status ? [...byLayer].flatMap(([id, spots]) => (!forced.includes(id) && !spots.some((one) => isLeft(one, status)) ? [id] : [])) : []),
     [onlyMissing, status, byLayer, forced],
   );
   const isOn = (id: LayerId) => shownSet.has(id) && !spent.has(id);
-  const show = (ids: readonly LayerId[]) => change({ hidden: world!.layers.map((layer) => layer.id).filter((id) => !ids.includes(id)) });
+  const show = (ids: readonly LayerId[]) => change({ hidden: listed.map((layer) => layer.id).filter((id) => !ids.includes(id)) });
   const beforeAlone = useRef<Pick<Settings, "hidden" | "forced"> | null>(null);
   const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
   const hunted = view.kind === "hunt" ? view.item : null, off = view.kind === "hunt" ? view.off : null;
@@ -258,6 +260,9 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     if (world) stage.current?.setArt(world.art);
   }, [world]);
   useEffect(() => void scroll.current?.scrollTo(0, 0), [view]);
+  useEffect(() => {
+    if (hunted === null) setSelected((old) => (old?.layer.group === "foes" ? null : old));
+  }, [hunted]);
   // The names are the same places in another language.
   useEffect(() => {
     setSelected((old) => old && (world?.spots[old.id] ?? old));
@@ -485,10 +490,10 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
               <button type="button" className="text-button" onClick={() => show(MAIN)}>{t("mapDefault")}</button>
             </div>
             <p className="quiet for-mouse layer-hint"><img src="/game/mouse_hint_rmb.webp" alt="" /> {t("mapIsolate")}</p>
-            {GROUPS.map((group) => (
+            {GROUPS.filter((group) => group !== "foes").map((group) => (
               <div key={group} className="layer-group">
                 <h3>{t(`group_${group}`)}</h3>
-                <ul className="layers">{world.layers.filter((l) => l.group === group).map((l) => layerRow(l))}</ul>
+                <ul className="layers">{listed.filter((l) => l.group === group).map((l) => layerRow(l))}</ul>
               </div>
             ))}
             {items && from && (
@@ -598,7 +603,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
       )}
       <button type="button" className="map-filter hint" aria-expanded={panel} onClick={() => { void play("click"); change({ panel: !panel }); }}>
         <Key>2</Key> <span>{world?.say("filter") ?? ""}</span>
-        <small>{hunted !== null && items ? t("huntOnly", { item: items.name(hunted) }) : t("mapHidden", { count: world ? world.layers.length - shownSet.size : 0 })}</small>
+        <small>{hunted !== null && items ? t("huntOnly", { item: items.name(hunted) }) : t("mapHidden", { count: listed.length - shownSet.size })}</small>
       </button>
       {panel && (
         <aside ref={side} className="map-side gear">
@@ -608,7 +613,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
                 <>
                   {head(world.regionName(view.region))}
                   {shares && <section className="map-progress"><p className="big-share"><b>{percent(shares.get(view.region) ?? 0, locale)}</b> <span>{t("mapExplored")}</span></p><meter min={0} max={1} value={shares.get(view.region) ?? 0} aria-label={t("mapExplored")} /></section>}
-                  <section><ul className="layers">{world.layers.map((l) => layerRow(l, view.region))}</ul></section>
+                  <section><ul className="layers">{listed.map((l) => layerRow(l, view.region))}</ul></section>
                 </>
               ) : view.kind === "people" ? (
                 <>
@@ -619,7 +624,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
                   })}
                 </>
               ) : (
-                <LayerList key={`${view.layer.id} ${view.region}`} crowded={view.layer.group === "foes" || view.layer.group === "way"} title={head} t={t} world={world} name={layerName(view.layer)} region={view.region}
+                <LayerList key={`${view.layer.id} ${view.region}`} crowded={view.layer.group === "way"} title={head} t={t} world={world} name={layerName(view.layer)} region={view.region}
                   spots={inOrder((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status, world)}
                   sum={status ? tally((byLayer.get(view.layer.id) ?? []).filter((one) => !view.region || one.region === view.region), status) : null}
                   hides={onlyMissing && status && !forced.includes(view.layer.id) ? (one) => !isLeft(one, status) : null} row={spotRow} />

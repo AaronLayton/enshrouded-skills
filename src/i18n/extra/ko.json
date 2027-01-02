@@ -140,7 +140,6 @@
   "infoExtra": "{{chance}} 확률로 추가: {{total}}개 중 {{count}}개",
   "infoRarer": "여기서는 덜 흔함 ({{count}})",
   "mapItems": "아이템",
-  "group_foes": "적과 동물",
   "group_way": "이동",
   "layer_jump": "점프대",
   "layer_grapple": "갈고리 지점",

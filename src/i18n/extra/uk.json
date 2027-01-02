@@ -140,7 +140,6 @@
   "infoExtra": "Шанс {{chance}} на більше: {{count}} із цих {{total}}",
   "infoRarer": "Тут рідше ({{count}})",
   "mapItems": "Предмети",
-  "group_foes": "Вороги й тварини",
   "group_way": "Пересування",
   "layer_jump": "Стрибкові майданчики",
   "layer_grapple": "Точки для гака",

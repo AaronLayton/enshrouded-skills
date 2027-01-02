@@ -140,7 +140,6 @@
   "infoExtra": "{{chance}}の確率で追加：{{total}}種の中から{{count}}個",
   "infoRarer": "ここでは出にくいもの（{{count}}）",
   "mapItems": "アイテム",
-  "group_foes": "敵と動物",
   "group_way": "移動",
   "layer_jump": "ジャンプ台",
   "layer_grapple": "グラップリングポイント",
