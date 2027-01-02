@@ -1,3 +1,4 @@
+import { axes, heightsOf, squares } from "./relief";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
@@ -150,8 +151,10 @@ describe("what a place's card says", () => {
 describe("links to a spot", () => {
   const read = (query: string) => readMapLink(new URLSearchParams(query));
   it("reads metres, zoom and a waypoint", () => {
-    expect(read("map=3782,1335,2&pin")).toEqual({ x: 3782, v: WORLD - 1335, zoom: 2, pin: true });
+    expect(read("map=3782,1335,2&pin")).toEqual({ x: 3782, v: WORLD - 1335, zoom: 2, pin: true, relief: false });
     expect(read("map=100,200")).toMatchObject({ zoom: 8, pin: false });
+    expect(read("map=100,200,4&3d")).toMatchObject({ x: 100, zoom: 4, relief: true });
+    expect(read("3d")).toMatchObject({ zoom: 0, relief: true });
   });
   it("ignores what is not a place", () => {
     for (const query of ["", "map=", "map=5", "map=a,b", "b=abc"]) expect(read(query), query).toBeNull();
@@ -255,5 +258,35 @@ describe("where an item can be found", () => {
   it("lists what one of a group leaves behind", () => {
     const details = new Details({ about: {}, items: [7], tables: [{ own: [[0, 50, 1, 2]] }, { own: [[0, 10, 2, 5]] }], spots: { 0: { foes: [[0, 1], [1, 1]], here: 2, levels: [3, 5], night: 1 } } } as never, []);
     expect(details.of(world.spots[0])).toMatchObject({ own: [{ item: 7, chance: 30, min: 1, max: 5 }], here: 2, levels: [3, 5], night: true });
+  });
+});
+
+describe("the land in 3D", () => {
+  const land = { smoothAt: (x: number, v: number) => 800 + 300 * Math.sin(x / 700) * Math.cos(v / 900) };
+  const tree = heightsOf(land);
+  const everything = () => true;
+
+  it.each([[5000, 900, 5000], [20, 1200, 10000], [5000, 9000, 9000]])("covers every place exactly once from %d, %d, %d", (x, y, v) => {
+    const list = squares(tree, { x, y, v }, everything);
+    const cover = new Uint8Array(320 * 320);
+    for (let i = 0; i < list.length; i += 4) {
+      const [x0, v0, size] = [list[i] / 32, list[i + 1] / 32, list[i + 2] / 32];
+      for (let b = v0; b < Math.min(320, v0 + size); b++) for (let a = x0; a < Math.min(320, x0 + size); a++) cover[b * 320 + a]++;
+    }
+    expect(cover.every((n) => n === 1)).toBe(true);
+  });
+  it("is finest where the eye is, and never skips a step between neighbours", () => {
+    const list = squares(tree, { x: 5000, y: 850, v: 5000 }, everything);
+    const level = new Int8Array(320 * 320);
+    for (let i = 0; i < list.length; i += 4) for (let b = 0; b < list[i + 2] / 32; b++) for (let a = 0; a < list[i + 2] / 32; a++) if (list[i] / 32 + a < 320 && list[i + 1] / 32 + b < 320) level[(list[i + 1] / 32 + b) * 320 + list[i] / 32 + a] = list[i + 3];
+    expect(level[156 * 320 + 156]).toBe(0);
+    for (let b = 0; b < 319; b++) for (let a = 0; a < 319; a++) {
+      expect(Math.abs(level[b * 320 + a] - level[b * 320 + a + 1])).toBeLessThan(2);
+      expect(Math.abs(level[b * 320 + a] - level[b * 320 + a + 320])).toBeLessThan(2);
+    }
+  });
+  it("looks north and up as it says", () => {
+    const { right, up, ahead } = axes({ yaw: 0, pitch: 0 });
+    expect([right, up, ahead].map((one) => one.map((n) => Math.round(n) + 0))).toEqual([[1, 0, 0], [0, 1, 0], [0, 0, -1]]);
   });
 });

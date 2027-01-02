@@ -16,6 +16,7 @@ The skill tree, character screens and world map from [Enshrouded](https://enshro
 - Plans by the game's rules: point costs, connections, levels, and the points your player level and explored biomes give you.
 - Plans gear on the game's Character and Backpack screens: every item in the game with its own picture, card, rarity, level and enhancements, and a figure that wears the armour. Search by name, skill or stat, see what it all adds up to, or have it fill in the best set for damage, survival or both, from every item or only the ones you own.
 - The whole world map, drawn the way the game draws it, with nothing hidden: about 7,200 places in 43 kinds (altars, spires, roots, vaults, dungeons, bosses, craftspeople, lore, chests, updrafts, grappling points and more), 19 ores and minerals in the ground, and where every plant and loose resource can be gathered. Filter, search, list by region, drop a waypoint and share a link to a spot.
+- The same map as a 3D landscape to fly over or walk through, with every marker, the item search and your progress in it, and a time of day to choose. It is drawn in a style of its own from the map's heights, not with the game's models or textures: caves, buildings and water are not in it, and the trees, bushes and grass are decoration, not where the game has them.
 - Search for any item and see everything that can give it: chests, bosses, enemies, animals, fishing spots, barrels and crates, veins and plants, with the chance at each place and the best places first. Ordinary enemies and animals show up only here.
 - Shows how far you have got: load your character's and your world's save, and the map shades what you have not uncovered, ticks what is done, and lists what is left in each region.
 - Point at a marker to see what is there, in the game's black item card: the gear itself, what a chest always holds and what it can draw with the chances, a boss's level and loot, the full text of every lore note, which fish bite, and what else is close by.
@@ -35,6 +36,8 @@ The skill tree, character screens and world map from [Enshrouded](https://enshro
 | M / N / B / H | Map, character, backpack, skills |
 | On the map, right click a kind in the list | Show only that kind, and again to go back |
 | On the map: 1 / 2 / C | People & places, markers, recenter |
+| On the map: 3 / G | 3D land or flat map, walk or fly |
+| In 3D | Drag to move, right-drag to turn, W A S D, Q / E; on foot Shift runs and Space jumps |
 | F / T / C / R / P | Search, whole tree, share, reset, settings |
 | Esc | Back; on the tree, closes it (H reopens) |
 
@@ -55,6 +58,7 @@ Swap the domain of an enshrouded-skill-tree.com link for this site's and the sam
 | `?focus=<node id>` | Opens one skill. |
 | `?b=<base64url>` | This site's own short link: the whole build in about 80 characters, with no database. The format is described in `src/share/compact.ts`. |
 | `?map=<x>,<z>,<zoom>`, `&pin` | A spot on the map in the game's own metres, and a waypoint on it. |
+| `?3d`, or `&3d` after a spot | The map as a landscape. |
 | `&g=<base64url>`, `&n=<name>` | With `?b=`: the gear (`src/gear/gear.ts`) and what the build is called. |
 
 ## Running it

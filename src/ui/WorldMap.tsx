@@ -6,6 +6,7 @@ import type { Items } from "../gear/data";
 import { GROUPS, ICON_ROWS, WORLD, blend, closeBy, isCrowd, loadVein, loadYield, mapUrl, useDetails, useSources, useWorld, type Cells, type Layer, type LayerId, type SourceId, type Spot, type World } from "../map/data";
 import { explored, forgetProgress, inOrder, isLeft, judge, tally, useProgress, type Tally } from "../map/progress";
 import { MapStage, type Pose, type Scene } from "../map/stage";
+import { ReliefStage } from "../map/reliefStage";
 import { play } from "../audio/sounds";
 import { getState, updateSettings, useStore } from "../state/store";
 import type { TextKey } from "../i18n";
@@ -45,14 +46,15 @@ const readSettings = (): Settings => {
 };
 
 /** A place in the address: metres east and north, the zoom, and a waypoint. */
-export type MapLink = Pose & { pin: boolean };
+export type MapLink = Pose & { pin: boolean; relief: boolean };
 export const readMapLink = (params: URLSearchParams): MapLink | null => {
   const [x, z, zoom = 8] = (params.get("map") ?? "").split(",").map(Number);
-  if (![x, z, zoom].every(Number.isFinite) || !params.get("map")) return null;
-  return { x, v: WORLD - z, zoom, pin: params.has("pin") };
+  const relief = params.has("3d");
+  if (![x, z, zoom].every(Number.isFinite) || !params.get("map")) return relief ? { x: WORLD / 2, v: WORLD / 2, zoom: 0, pin: false, relief } : null;
+  return { x, v: WORLD - z, zoom, pin: params.has("pin"), relief };
 };
-const mapLink = (x: number, v: number, zoom: number, pin: boolean) =>
-  `${location.origin}/?map=${Math.round(x)},${Math.round(WORLD - v)},${Number(zoom.toFixed(1))}${pin ? "&pin" : ""}`;
+const mapLink = (x: number, v: number, zoom: number, pin: boolean, relief: boolean) =>
+  `${location.origin}/?map=${Math.round(x)},${Math.round(WORLD - v)},${Number(zoom.toFixed(1))}${pin ? "&pin" : ""}${relief ? "&3d" : ""}`;
 
 /** What lies on top where places crowd: the altars and spires, then what the game marks. */
 const depth = ({ layer }: Spot) => (layer.fixed ? 1 : -GROUPS.indexOf(layer.group));
@@ -78,7 +80,7 @@ const Mark = ({ layer }: { layer: Layer }) => {
   return <span className="mark" data-disc={layer.disc?.toLowerCase()}><i style={layer.disc ? { maskPosition: cell } : { backgroundPosition: cell }} /></span>;
 };
 
-export type MapHandle = { zoom: (direction: 1 | -1) => void; search: () => void; recenter: () => void; panel: () => void; people: () => void; back: () => boolean; locate: () => void };
+export type MapHandle = { zoom: (direction: 1 | -1) => void; search: () => void; recenter: () => void; panel: () => void; people: () => void; back: () => boolean; locate: () => void; relief: () => void; walk: () => void };
 
 type Props = {
   ref?: Ref<MapHandle>;
@@ -111,7 +113,12 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const back = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null);
   const side = useRef<HTMLElement>(null), scroll = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
   const tip = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), readout = useRef<HTMLParagraphElement>(null);
-  const stage = useRef<MapStage | null>(null);
+  const stage = useRef<MapStage | ReliefStage | null>(null);
+  // The same places over a flat map, or over the land itself.
+  const [relief, setRelief] = useState(link?.relief ?? false);
+  const [walking, setWalking] = useState(false);
+  const [hour, setHour] = useState(16.8);
+  const stay = useRef<Pose | null>(link?.zoom ? link : null);
   const searchId = useId();
 
   const change = (patch: Partial<Settings>) =>
@@ -180,7 +187,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const placeTip = () => {
     const card = tip.current, map = stage.current;
     if (!card || !map || !spot) return;
-    const p = map.toScreen(spot.x, spot.v);
+    const p = map.toScreen(spot.x, spot.v, spot);
     const room = front.current!.getBoundingClientRect();
     // Clear of the key hints, where those are shown.
     const keys = front.current!.parentElement!.querySelector(".legend")?.getBoundingClientRect();
@@ -203,22 +210,22 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const worldRef = useRef(world);
   worldRef.current = world;
   useEffect(() => {
-    let map: MapStage;
+    let map: MapStage | ReliefStage;
     try {
-      map = new MapStage(back.current!, front.current!, scene, {
-        onHover: (next) => {
+      const on = {
+        onHover: (next: Spot | null) => {
           setHovered(next);
           if (next) void play("hover");
         },
-        onPick: (next) => {
+        onPick: (next: Spot | null) => {
           setSelected(next);
           if (next) void play("click");
         },
-        onWaypoint: (at) => {
+        onWaypoint: (at: { x: number; v: number }) => {
           setWaypoint((old) => (old && Math.hypot(old.x - at.x, old.v - at.v) < 24 ? null : at));
           void play("select");
         },
-        onPoint: (at) => {
+        onPoint: (at: { x: number; v: number } | null) => {
           const land = worldRef.current?.land;
           if (!readout.current) return;
           if (!at || !land?.inside(at.x, at.v)) return void (readout.current.textContent = "");
@@ -226,16 +233,22 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
           readout.current.textContent = [worldRef.current!.regionName(land.regionAt(at.x, at.v)), `${Math.round(at.x)}, ${Math.round(WORLD - at.v)}`, `${Math.round(land.heightAt(at.x, at.v))} m`, level && `${worldRef.current!.say("shroud")} ${level > 10 ? "☠" : level}`].filter(Boolean).join("  ·  ");
         },
         onMove: () => events.current.placeTip(),
-        onZoom: (direction) => void play(direction > 0 ? "zoomIn" : "zoomOut"),
-      });
-    } catch {
+        onZoom: (direction: 1 | -1) => void play(direction > 0 ? "zoomIn" : "zoomOut"),
+        onWalk: setWalking,
+      };
+      map = new (relief ? ReliefStage : MapStage)(back.current!, front.current!, scene, on);
+    } catch (reason) {
+      console.error(reason);
       setFailed(true);
       return;
     }
     stage.current = map;
     map.resize();
-    if (link) map.go(link, true);
-    map.load().catch(() => toast(t("mapError")));
+    map.paused = paused;
+    if (stay.current) map.go(stay.current, true);
+    if (world) map.setArt(world.art);
+    if (map instanceof MapStage) map.load().catch(() => toast(t("mapError")));
+    else front.current!.focus({ preventScroll: true });
     const resize = () => {
       const box = side.current?.getBoundingClientRect();
       const room = front.current!.getBoundingClientRect();
@@ -248,10 +261,19 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     sizer.current = resize;
     return () => {
       watch.disconnect();
+      if (map.placed) stay.current = map.pose;
+      setWalking(false);
+      setHovered(null);
       stage.current = null;
       map.dispose();
     };
-  }, []);
+  }, [relief]);
+  useEffect(() => {
+    if (stage.current instanceof ReliefStage) stage.current.setHour(hour);
+  }, [relief, hour]);
+  useEffect(() => {
+    if (world && stage.current instanceof ReliefStage) stage.current.load(world.land).catch(() => toast(t("mapError")));
+  }, [relief, world?.land]);
   const sizer = useRef(() => {});
   useLayoutEffect(() => sizer.current(), [panel]);
   useEffect(() => stage.current?.set(scene), [scene]);
@@ -297,7 +319,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     stage.current?.overview();
   };
   const copyLink = (x: number, v: number) =>
-    void navigator.clipboard.writeText(mapLink(x, v, stage.current?.pose.zoom ?? 8, true)).then(() => toast(t("mapLinkCopied")), () => toast(t("mapLinkNotCopied")));
+    void navigator.clipboard.writeText(mapLink(x, v, stage.current?.pose.zoom ?? 8, true, relief)).then(() => toast(t("mapLinkCopied")), () => toast(t("mapLinkNotCopied")));
 
   const openPeople = () => {
     void play("click");
@@ -305,7 +327,21 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     setView(view.kind === "people" ? HOME : { kind: "people" });
   };
 
+  const switchRelief = () => {
+    void play("click");
+    setFailed(false);
+    setRelief(!relief);
+  };
+  const walk = () => {
+    if (!(stage.current instanceof ReliefStage)) return;
+    void play("select");
+    stage.current.walk(!stage.current.walking);
+    front.current!.focus({ preventScroll: true });
+  };
+
   useImperativeHandle(ref, () => ({
+    relief: switchRelief,
+    walk,
     zoom: (direction) => {
       stage.current?.zoom(direction > 0 ? 1.6 : 1 / 1.6);
       void play(direction > 0 ? "zoomIn" : "zoomOut");
@@ -320,13 +356,14 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
     people: openPeople,
     locate: () => waypoint && stage.current?.go({ ...waypoint, zoom: Math.max(6, stage.current.pose.zoom) }),
     back: () => {
-      if (opened !== null) setOpened(null);
+      if (walking) walk();
+      else if (opened !== null) setOpened(null);
       else if (selected) setSelected(null);
       else if (view.kind !== "home") setView(HOME);
       else return false;
       return true;
     },
-  }), [panel, waypoint, selected, opened, view]);
+  }), [panel, waypoint, selected, opened, view, relief, walking]);
 
   // ---- the panel
 
@@ -548,9 +585,9 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   })();
 
   return (
-    <section className="map" aria-label={t("world")} data-panel={panel || undefined} style={{ "--icons": `url("${mapUrl("icons.webp")}")` } as CSSProperties}>
-      <canvas ref={back} className="map-ground" />
-      <canvas ref={front} className="map-front" tabIndex={0} role="application" aria-label={t("mapHelp")} />
+    <section className="map" aria-label={t("world")} data-panel={panel || undefined} data-relief={relief || undefined} style={{ "--icons": `url("${mapUrl("icons.webp")}")` } as CSSProperties}>
+      <canvas key={relief ? "land" : "flat"} ref={back} className="map-ground" />
+      <canvas key={relief ? "over land" : "over flat"} ref={front} className="map-front" tabIndex={0} role="application" aria-label={t(relief ? "reliefHelp" : "mapHelp")} />
       <div className="map-edge" />
       {!world && !failed && <p className="map-wait">{t("mapLoading")}</p>}
       {failed && <p className="map-wait">{t("glError")}</p>}
@@ -605,6 +642,13 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
         <Key>2</Key> <span>{world?.say("filter") ?? ""}</span>
         <small>{hunted !== null && items ? t("huntOnly", { item: items.name(hunted) }) : t("mapHidden", { count: listed.length - shownSet.size })}</small>
       </button>
+      <div className="map-modes">
+        <button type="button" className="hint" aria-pressed={relief} onClick={switchRelief}><Key>3</Key> {t(relief ? "mapFlat" : "mapRelief")}</button>
+        {relief && !failed && <button type="button" className="hint" aria-pressed={walking} onClick={walk}><Key>G</Key> {t(walking ? "mapFly" : "mapWalk")}</button>}
+        {relief && !failed && <label className="map-hour"><span>{t("mapHour")}</span><input type="range" min={0} max={24} step={0.1} value={hour} aria-valuetext={`${Math.floor(hour) % 24}:00`} onChange={(e) => setHour(Number(e.target.value))} /></label>}
+      </div>
+      {walking && <button type="button" className="map-march" onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); (stage.current as ReliefStage).march(true); }}
+        onPointerUp={() => (stage.current as ReliefStage | null)?.march(false)} onPointerCancel={() => (stage.current as ReliefStage | null)?.march(false)}>{t("mapForward")}</button>}
       {panel && (
         <aside ref={side} className="map-side gear">
           <div className="gold-panel">
@@ -641,11 +685,12 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
           </>
         ) : <span className="hint for-mouse"><img src="/game/mouse_hint_rmb.webp" alt="" /> {t("mapSetWaypoint")}</span>}
         <button type="button" className="hint" onClick={() => stage.current?.overview()}><Key>C</Key> {world?.say("recenter") ?? ""}</button>
-        <span className="hint for-mouse">
+        {relief && <span className="hint for-mouse">{t(walking ? "mapWalkKeys" : "mapFlyKeys")}</span>}
+        {!walking && <span className="hint for-mouse">
           <button type="button" aria-label={`${t("zoom")} −`} onClick={() => stage.current?.zoom(1 / 1.6)}><img src="/game/mouse_hint_wheel_down.webp" alt="" /></button>
           <button type="button" aria-label={`${t("zoom")} +`} onClick={() => stage.current?.zoom(1.6)}><img src="/game/mouse_hint_wheel_up.webp" alt="" /></button>
           {t("zoom")}
-        </span>
+        </span>}
         <button type="button" className="hint" onClick={onClose}><Key>ESC</Key> {t("close")}</button>
       </div>
     </section>

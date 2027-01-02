@@ -107,6 +107,12 @@ export class Land {
   private at = (x: number, v: number) => (x < 0 || v < 0 || x >= WORLD || v >= WORLD ? -1 : Math.floor(v / CELL) * GRID + Math.floor(x / CELL));
   regionAt = (x: number, v: number): number => this.region[this.at(x, v)] >> 4;
   inside = (x: number, v: number): boolean => (this.region[this.at(x, v)] & 1) === 1;
+  /** The same without steps between the squares. */
+  smoothAt = (x: number, v: number): number => {
+    const a = Math.min(GRID - 1.001, Math.max(0, x / CELL - 0.5)), b = Math.min(GRID - 1.001, Math.max(0, v / CELL - 0.5));
+    const i = Math.floor(a), k = Math.floor(b), f = a - i, g = b - k, at = k * GRID + i, h = this.height;
+    return ((h[at] * (1 - f) + h[at + 1] * f) * (1 - g) + (h[at + GRID] * (1 - f) + h[at + GRID + 1] * f) * g) / 16;
+  };
   heightAt = (x: number, v: number): number => (this.height[this.at(x, v)] ?? 0) / 16;
   shroudAt = (x: number, v: number): number => this.shroud[this.at(x, v)] ?? 0;
 }

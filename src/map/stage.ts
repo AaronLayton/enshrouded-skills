@@ -4,29 +4,14 @@
 import type { LayerId, Layer, Region, Spot } from "./data";
 import { WORLD, YIELD_GRID, isCrowd, picture } from "./data";
 import { Ground, PER_ZOOM } from "./ground";
+import { MARKER, Marks, stepOf, type Look, type Shape } from "./marks";
 import { isLeft, type Fog, type Status, type Statuses } from "./progress";
 
 const MIN_ZOOM_SLACK = 0.9;
 const MAX_ZOOM = 24;
-/** The game's five zoom steps, and the scales halfway between them. */
-export const ZOOMS = [16, 8, 4, 2, 0.7] as const;
-const BETWEEN = [11.3, 5.66, 2.83, 1.18];
-const stepOf = (zoom: number) => BETWEEN.filter((edge) => zoom < edge).length;
-const MARKER = 93;
-const CELL = 96;
-const COLUMNS = 10;
-const FEW = 120;
 /** How far beyond the screen the sheet of dots reaches, in CSS pixels. */
 const SPARE = 260;
 const LONG_AGO = -1e9;
-
-// The colours the game offers for a marker of your own: its disc, its icon,
-// and (ours) what is left of it when it is only a dot.
-const DISCS: Record<string, [base: string, ink: string, dot: string]> = {
-  White: ["#e7e7e7", "#444444", "#e7e7e7"], Green: ["#8eaf7f", "#2f4b24", "#7fd06a"], Red: ["#f2c4c4", "#532828", "#f0705f"], Blue: ["#c6caf5", "#222543", "#8ea2ff"],
-  Yellow: ["#9a732b", "#f7e1c8", "#f2b632"], Purple: ["#6e4b86", "#dcc7e2", "#c98ae0"], Turquoise: ["#4b8683", "#bdf2ef", "#5fe0d4"], Black: ["#57575b", "#c3c3ca", "#8b7f70"],
-};
-const MUTED: (typeof DISCS)[string] = ["#57554f", "#b5b1a6", "#aaa79d"];
 
 export type Scene = {
   spots: readonly Spot[];
@@ -50,7 +35,7 @@ export type Scene = {
   inset: { top: number; right: number; bottom: number };
 };
 export type Pose = { x: number; v: number; zoom: number };
-type Events = {
+export type MapEvents = {
   onHover: (spot: Spot | null, at: { x: number; y: number } | null) => void;
   onPick: (spot: Spot | null) => void;
   onWaypoint: (at: { x: number; v: number }) => void;
@@ -59,8 +44,22 @@ type Events = {
   onZoom: (direction: 1 | -1) => void;
 };
 
-type Look = "plain" | "muted";
-type Shape = { image: OffscreenCanvas; size: number };
+/** Once only what is missing is shown, it is shown as it will look. */
+export const lookOf = ({ onlyMissing }: Scene, status: Status | undefined): Look => (status === "missing" && !onlyMissing ? "muted" : "plain");
+/** The places to draw, the selected one last. */
+export function* visible(scene: Scene, selected = scene.selected): Iterable<Spot> {
+  const { spots, shown, only, onlyMissing, forced, status } = scene;
+  for (const spot of spots) {
+    if (spot === selected) continue;
+    if (only) {
+      if (only.has(spot.id) && !(onlyMissing && status?.(spot) === "done")) yield spot;
+      continue;
+    }
+    if (!shown.has(spot.layer.id) || (onlyMissing && status && !forced.has(spot.layer.id) && !isLeft(spot, status))) continue;
+    yield spot;
+  }
+  if (selected) yield selected;
+}
 
 export class MapStage {
   private ground: Ground;
@@ -68,9 +67,8 @@ export class MapStage {
   private scene: Scene;
   private at: Pose = { x: WORLD / 2, v: WORLD / 2, zoom: 0.5 };
   private goal: Pose | null = null;
-  private placed = false;
-  private sheet: ImageBitmap | null = null;
-  private shapes = new Map<string, Shape>();
+  placed = false;
+  private marks: Marks;
   /** Where something grows: square by square, and bolder for seeing from afar. */
   private heat: { near: OffscreenCanvas; far: OffscreenCanvas } | null = null;
   /** All the dots of chests, enemies and such in one picture, to slide along while the map moves. */
@@ -94,17 +92,19 @@ export class MapStage {
   private dpr = 1;
   paused = false;
 
-  constructor(private back: HTMLCanvasElement, private front: HTMLCanvasElement, scene: Scene, private events: Events) {
+  constructor(private back: HTMLCanvasElement, private front: HTMLCanvasElement, scene: Scene, private events: MapEvents) {
     this.scene = scene;
     this.ground = new Ground(back, () => (this.moved = true));
     this.pen = front.getContext("2d")!;
+    this.marks = new Marks(front, this.pen);
+    this.marks.only = scene.only;
     this.listen();
     this.raf = requestAnimationFrame(this.tick);
   }
 
   load = async () => {
     const [sheet] = await Promise.all([picture("icons.webp"), this.ground.load()]);
-    this.sheet = sheet;
+    this.marks.sheet = sheet;
     this.crowd = null;
     this.dirty = true;
   };
@@ -119,7 +119,7 @@ export class MapStage {
     return this.at.zoom * this.perZoom;
   }
   private get unit() {
-    return innerWidth <= 760 || innerHeight <= 480 ? 0.42 : innerHeight / 1440;
+    return this.marks.unit;
   }
   /** The middle of the screen, as in the game, or of what the panel leaves free. */
   private get middle() {
@@ -139,12 +139,12 @@ export class MapStage {
     const box = this.front.getBoundingClientRect();
     this.width = Math.max(1, box.width);
     this.height = Math.max(1, box.height);
-    this.dpr = Math.min(2, devicePixelRatio || 1);
+    this.dpr = this.marks.dpr = Math.min(2, devicePixelRatio || 1);
     for (const canvas of [this.back, this.front]) {
       canvas.width = Math.round(this.width * this.dpr);
       canvas.height = Math.round(this.height * this.dpr);
     }
-    this.shapes.clear();
+    this.marks.clear();
     this.crowd = null;
     if (!this.placed) this.at = this.whole;
     this.at = this.within(this.at);
@@ -167,6 +167,7 @@ export class MapStage {
   set(scene: Scene) {
     const before = this.scene;
     this.scene = scene;
+    this.marks.only = scene.only;
     if (before.fog !== scene.fog) this.ground.setFog(scene.fog);
     if (before.yields !== scene.yields) this.heat = scene.yields ? this.drawHeat(scene.yields) : null;
     if ((["spots", "shown", "only", "onlyMissing", "forced", "status"] as const).some((part) => before[part] !== scene[part])) this.crowd = null;
@@ -288,105 +289,16 @@ export class MapStage {
   }
   private find(at: { x: number; y: number }, slack: number): Spot | null {
     let best: Spot | null = null, near = Infinity;
-    for (const spot of this.visible()) {
+    for (const spot of visible(this.scene)) {
       const p = this.toScreen(spot.x, spot.v);
       const far = Math.hypot(p.x - at.x, p.y - at.y);
-      const reach = Math.max(6, this.sizeOf(spot.layer) * 0.42) + slack;
+      const reach = Math.max(6, this.marks.sizeOf(spot.layer, this.at.zoom) * 0.42) + slack;
       if (far < reach && far <= near) [best, near] = [spot, far];
     }
     return best;
   }
 
   // ---- drawing
-
-  private *visible(selected = this.scene.selected): Iterable<Spot> {
-    const { spots, shown, only, onlyMissing, forced, status } = this.scene;
-    for (const spot of spots) {
-      if (spot === selected) continue;
-      if (only) {
-        if (only.has(spot.id) && !(onlyMissing && status?.(spot) === "done")) yield spot;
-        continue;
-      }
-      if (!shown.has(spot.layer.id) || (onlyMissing && status && !forced.has(spot.layer.id) && !isLeft(spot, status))) continue;
-      yield spot;
-    }
-    if (selected) yield selected;
-  }
-  private isDot(layer: Layer) {
-    const step = stepOf(this.at.zoom);
-    // A handful of places is worth showing in full from any height.
-    if (this.scene.only && this.scene.only.size <= FEW) return false;
-    return layer.disc ? step > (isCrowd(layer) ? 1 : 3) : step > Math.min(layer.small ?? 10, layer.hide ?? 10);
-  }
-  /** CSS pixels across. */
-  private sizeOf(layer: Layer): number {
-    if (!layer.icon && layer.icon !== 0) return 0;
-    const near = Math.min(1, Math.max(0, Math.log2(this.at.zoom / 0.7) / Math.log2(8 / 0.7)));
-    if (this.isDot(layer)) return (isCrowd(layer) && !this.scene.only ? 9 : 17) * this.unit * (1 + near * 0.6);
-    if (layer.fixed) return MARKER * this.unit;
-    // Half as large from afar, and growing with the land itself.
-    const close = Math.min(1, Math.max(0, (this.at.zoom - 0.7) / 7.3));
-    return MARKER * this.unit * (layer.disc ? 0.62 : (layer.size ?? 1)) * (0.5 + 0.5 * close);
-  }
-
-  private shape(layer: Layer, look: Look): Shape {
-    const size = Math.round(this.sizeOf(layer) * this.dpr);
-    const dot = this.isDot(layer);
-    const key = `${layer.id} ${look} ${dot} ${size}`;
-    const old = this.shapes.get(key);
-    if (old) return old;
-    if (this.shapes.size > 400) this.shapes.clear();
-    const room = Math.max(4, size + 4);
-    const image = new OffscreenCanvas(room, room);
-    const pen = image.getContext("2d")!;
-    pen.imageSmoothingQuality = "high";
-    const middle = room / 2;
-    const [base, ink, spotColor] = look === "muted" ? MUTED : DISCS[layer.disc ?? "White"];
-    if (dot) {
-      pen.fillStyle = look === "muted" || layer.disc ? spotColor : (layer.dot ?? "#fff");
-      pen.strokeStyle = "rgb(20 18 16 / 0.75)";
-      pen.lineWidth = Math.max(1, size * 0.14);
-      pen.beginPath();
-      if (layer.disc) pen.arc(middle, middle, size * 0.42, 0, 7);
-      else {
-        const r = size * 0.5;
-        pen.moveTo(middle, middle - r); pen.lineTo(middle + r, middle); pen.lineTo(middle, middle + r); pen.lineTo(middle - r, middle);
-        pen.closePath();
-      }
-      pen.fill();
-      if (layer.disc) pen.stroke();
-    } else if (layer.disc) {
-      const paint = (cell: number, color: string, scale: number, mode: GlobalCompositeOperation) => {
-        const part = new OffscreenCanvas(room, room);
-        const p = part.getContext("2d")!;
-        p.imageSmoothingQuality = "high";
-        this.stamp(p, cell, middle, middle, size * scale);
-        p.globalCompositeOperation = mode;
-        p.fillStyle = color;
-        p.fillRect(0, 0, room, room);
-        p.globalCompositeOperation = "destination-in";
-        this.stamp(p, cell, middle, middle, size * scale);
-        pen.drawImage(part, 0, 0);
-      };
-      paint(this.cell("custommarkerbase"), base, 1.18, "multiply");
-      paint(layer.icon!, ink, 0.68, "source-in");
-    } else {
-      if (look === "muted" && layer.muted === undefined) pen.filter = "grayscale(1) brightness(0.8)";
-      this.stamp(pen, look === "muted" ? (layer.muted ?? layer.icon!) : layer.icon!, middle, middle, size);
-    }
-    const shape = { image, size: room / this.dpr };
-    this.shapes.set(key, shape);
-    return shape;
-  }
-  private cells: Record<string, number> = {};
-  setArt(art: readonly string[]) {
-    this.crowd = null;
-    this.cells = Object.fromEntries(art.map((name, i) => [name, i]));
-  }
-  private cell = (name: string) => this.cells[name] ?? 0;
-  private stamp(pen: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, cell: number, x: number, y: number, size: number) {
-    if (this.sheet) pen.drawImage(this.sheet, (cell % COLUMNS) * CELL, Math.floor(cell / COLUMNS) * CELL, CELL, CELL, x - size / 2, y - size / 2, size, size);
-  }
 
   private drawHeat(cells: ReadonlyMap<number, number>) {
     const near = new OffscreenCanvas(YIELD_GRID, YIELD_GRID), far = new OffscreenCanvas(YIELD_GRID * 2, YIELD_GRID * 2);
@@ -406,26 +318,9 @@ export class MapStage {
     return { near, far };
   }
 
-  private label(text: string, x: number, y: number, size: number, alpha: number) {
-    const { pen } = this;
-    pen.font = `400 ${size}px ${getComputedStyle(this.front).fontFamily}`;
-    pen.letterSpacing = `${size * 0.13}px`;
-    pen.textAlign = "center";
-    pen.textBaseline = "middle";
-    pen.globalAlpha = alpha;
-    pen.shadowColor = "rgb(0 0 0 / 0.75)";
-    pen.shadowBlur = size * 0.35 * this.dpr;
-    pen.fillStyle = "#f1ede2";
-    pen.fillText(text.toLocaleUpperCase(document.documentElement.lang || "en"), x + size * 0.065, y);
-    pen.shadowBlur = 0;
-    pen.globalAlpha = 1;
-  }
-
   private get moving() {
     return !!this.goal || (this.pointers.size > 0 && this.dragged >= 5) || Math.hypot(this.fling.x, this.fling.y) > 0.3;
   }
-  /** Once only what is missing is shown, it is shown as it will look. */
-  private lookOf = (status: Status | undefined): Look => (status === "missing" && !this.scene.onlyMissing ? "muted" : "plain");
   private drawCrowd() {
     const { at, scale, middle, scene } = this;
     const step = stepOf(at.zoom);
@@ -445,13 +340,13 @@ export class MapStage {
       const pen = image.getContext("2d")!;
       pen.scale(this.dpr, this.dpr);
       const ready: Record<Look, Map<Layer, Shape>> = { plain: new Map(), muted: new Map() };
-      for (const spot of this.visible(null)) {
-        if (!isCrowd(spot.layer) || !this.isDot(spot.layer)) continue;
+      for (const spot of visible(scene, null)) {
+        if (!isCrowd(spot.layer) || !this.marks.isDot(spot.layer, this.at.zoom)) continue;
         const x = SPARE + middle.x + (spot.x - at.x) * scale, y = SPARE + middle.y + (spot.v - at.v) * scale;
         if (x < -20 || y < -20 || x > this.width + 2 * SPARE + 20 || y > this.height + 2 * SPARE + 20) continue;
-        const look = this.lookOf(scene.status?.(spot));
+        const look = lookOf(scene, scene.status?.(spot));
         let shape = ready[look].get(spot.layer);
-        if (!shape) ready[look].set(spot.layer, (shape = this.shape(spot.layer, look)));
+        if (!shape) ready[look].set(spot.layer, (shape = this.marks.shape(spot.layer, look, this.at.zoom)));
         pen.drawImage(shape.image, x - shape.size / 2, y - shape.size / 2, shape.size, shape.size);
       }
       this.crowd = { image, at: { ...at }, middle, step };
@@ -465,7 +360,7 @@ export class MapStage {
     const { pen, scene } = this;
     pen.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     pen.clearRect(0, 0, this.width, this.height);
-    if (!this.sheet) return;
+    if (!this.marks.sheet) return;
     const { zoom } = this.at;
     const on = (x: number, y: number, room: number) => x > -room && y > -room && x < this.width + room && y < this.height + room;
 
@@ -484,8 +379,8 @@ export class MapStage {
     const areas: Spot[] = [];
     const { middle, scale, at } = this;
     const ready: Record<Look, Map<Layer, Shape>> = { plain: new Map(), muted: new Map() };
-    for (const spot of this.visible()) {
-      if (isCrowd(spot.layer) && spot !== this.hovered && spot !== scene.selected && this.isDot(spot.layer)) continue;
+    for (const spot of visible(this.scene)) {
+      if (isCrowd(spot.layer) && spot !== this.hovered && spot !== scene.selected && this.marks.isDot(spot.layer, this.at.zoom)) continue;
       const p = { x: middle.x + (spot.x - at.x) * scale, y: middle.y + (spot.v - at.v) * scale };
       if (!on(p.x, p.y, 200)) continue;
       if (spot.layer.icon === undefined) {
@@ -493,34 +388,34 @@ export class MapStage {
         continue;
       }
       const status: Status | undefined = scene.status?.(spot);
-      const look = this.lookOf(status);
+      const look = lookOf(scene, status);
       let shape = ready[look].get(spot.layer);
-      if (!shape) ready[look].set(spot.layer, (shape = this.shape(spot.layer, look)));
+      if (!shape) ready[look].set(spot.layer, (shape = this.marks.shape(spot.layer, look, this.at.zoom)));
       const size = shape.size * (spot === this.hovered || spot === scene.selected ? 1.15 : 1);
       pen.drawImage(shape.image, p.x - size / 2, p.y - size / 2, size, size);
       // The game ticks only what has an end; reaching a shrine is enough to light it.
-      if (status === "done" && spot.done.length && !(spot.layer.disc && this.isDot(spot.layer))) {
-        const [tick, off] = (this.isDot(spot.layer) ? [0.95, 0.12] : [0.4, 0.24]).map((share) => share * this.sizeOf(spot.layer));
-        this.stamp(pen, this.cell("mapmarker_completed"), p.x + off, p.y + off, tick);
+      if (status === "done" && spot.done.length && !(spot.layer.disc && this.marks.isDot(spot.layer, this.at.zoom))) {
+        const [tick, off] = (this.marks.isDot(spot.layer, this.at.zoom) ? [0.95, 0.12] : [0.4, 0.24]).map((share) => share * this.marks.sizeOf(spot.layer, this.at.zoom));
+        this.marks.stamp(pen, this.marks.cell("mapmarker_completed"), p.x + off, p.y + off, tick);
       }
-      if (spot === scene.selected) this.stamp(pen, this.cell(spot.layer.disc ? "custommarker_selector" : "mapmarker_selector"), p.x, p.y, this.sizeOf(spot.layer) * 1.55 + 6);
+      if (spot === scene.selected) this.marks.stamp(pen, this.marks.cell(spot.layer.disc ? "custommarker_selector" : "mapmarker_selector"), p.x, p.y, this.marks.sizeOf(spot.layer, this.at.zoom) * 1.55 + 6);
     }
     pen.globalAlpha = 1;
 
     const far = 1 - Math.min(1, Math.max(0, (zoom - 1) / 0.5));
     if (far > 0) for (const region of scene.regions) {
       const p = this.toScreen(region.x, region.v);
-      this.label(region.name, p.x, p.y, (region.id ? 40 : 28) * this.unit * Math.min(1, (WORLD * this.scale) / 800), 0.92 * far);
+      this.marks.label(region.name, p.x, p.y, (region.id ? 40 : 28) * this.unit * Math.min(1, (WORLD * this.scale) / 800), 0.92 * far);
     }
 
     const near = Math.min(1, Math.max(0, (zoom - 1.3) / 0.5));
     for (const spot of areas) {
       const p = this.toScreen(spot.x, spot.v);
-      if (spot === scene.selected || near > 0) this.label(spot.name, p.x, p.y, 30 * this.unit, spot === scene.selected ? 1 : 0.9 * near);
+      if (spot === scene.selected || near > 0) this.marks.label(spot.name, p.x, p.y, 30 * this.unit, spot === scene.selected ? 1 : 0.9 * near);
     }
     if (scene.waypoint) {
       const p = this.toScreen(scene.waypoint.x, scene.waypoint.v);
-      this.stamp(pen, this.cell("mapmarker_waypoint"), p.x, p.y, MARKER * this.unit);
+      this.marks.stamp(pen, this.marks.cell("mapmarker_waypoint"), p.x, p.y, MARKER * this.unit);
     }
   }
 
@@ -564,8 +459,12 @@ export class MapStage {
     if (this.moved) this.events.onMove();
     this.dirty = this.moved = false;
   };
+  setArt(art: readonly string[]) {
+    this.crowd = null;
+    this.marks.setArt(art);
+  }
   get drawn() {
-    return this.ground.ready && !!this.sheet;
+    return this.ground.ready && !!this.marks.sheet;
   }
 
   dispose() {

@@ -237,7 +237,7 @@ export const App = () => {
   actions.current = { closeTree, openTree, unlock, refund, goTo };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (open || e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.target as HTMLElement).closest("input, select, textarea")) return;
+      if (open || e.ctrlKey || e.metaKey || e.altKey || e.repeat || (e.target as HTMLElement).closest("input:not([type=range]), select, textarea")) return;
       const letter = e.key.toUpperCase();
       if (closed) {
         if (letter === "H" || e.key === "Enter" || e.key === "Escape") actions.current.openTree();
@@ -252,6 +252,8 @@ export const App = () => {
         else if (letter === "L") map.current?.locate();
         else if (letter === "1") map.current?.people();
         else if (letter === "2") map.current?.panel();
+        else if (letter === "3") map.current?.relief();
+        else if (letter === "G") map.current?.walk();
         else if (letter === "+" || letter === "=") map.current?.zoom(1);
         else if (letter === "-") map.current?.zoom(-1);
         else if (OTHER_TAB_KEYS.has(letter)) say(t("notHere"));
