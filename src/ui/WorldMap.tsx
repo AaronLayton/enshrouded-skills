@@ -13,6 +13,7 @@ import type { TextKey } from "../i18n";
 import type { T } from "./Hud";
 import { Picture } from "./ItemInfo";
 import { LoadSave } from "./LoadSave";
+import { MapMenu, type MenuSpot } from "./MapMenu";
 import { PlaceCard } from "./PlaceCard";
 import { Key } from "./bits";
 
@@ -55,6 +56,9 @@ export const readMapLink = (params: URLSearchParams): MapLink | null => {
 };
 const mapLink = (x: number, v: number, zoom: number, pin: boolean, relief: boolean) =>
   `${location.origin}/?map=${Math.round(x)},${Math.round(WORLD - v)},${Number(zoom.toFixed(1))}${pin ? "&pin" : ""}${relief ? "&3d" : ""}`;
+
+/** Close enough to a waypoint to mean it. */
+const isMarked = (waypoint: { x: number; v: number } | null, at: { x: number; v: number }) => !!waypoint && Math.hypot(waypoint.x - at.x, waypoint.v - at.v) < 24;
 
 /** What lies on top where places crowd: the altars and spires, then what the game marks. */
 const depth = ({ layer }: Spot) => (layer.fixed ? 1 : -GROUPS.indexOf(layer.group));
@@ -105,6 +109,7 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   const [hovered, setHovered] = useState<Spot | null>(null);
   const [opened, setOpened] = useState<number | null>(null);
   const [waypoint, setWaypoint] = useState<{ x: number; v: number } | null>(link?.pin ? { x: link.x, v: link.v } : null);
+  const [menu, setMenu] = useState<MenuSpot | null>(null);
   const [query, setQuery] = useState("");
   const from = useSources(world, () => toast(t("mapError")));
   // The squares of what is looked for, by where they come from.
@@ -205,6 +210,11 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
   };
   useLayoutEffect(placeTip);
 
+  /** Puts the waypoint here, or takes it away again. */
+  const markSpot = (at: { x: number; v: number }) => {
+    setWaypoint((old) => (isMarked(old, at) ? null : at));
+    void play("select");
+  };
   const events = useRef({ placeTip, spotName });
   events.current = { placeTip, spotName };
   const worldRef = useRef(world);
@@ -221,9 +231,11 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
           setSelected(next);
           if (next) void play("click");
         },
-        onWaypoint: (at: { x: number; v: number }) => {
-          setWaypoint((old) => (old && Math.hypot(old.x - at.x, old.v - at.v) < 24 ? null : at));
-          void play("select");
+        onWaypoint: markSpot,
+        onMenu: (at: { x: number; v: number }, client: { left: number; top: number }) => {
+          setHovered(null);
+          setMenu({ ...at, ...client });
+          void play("click");
         },
         onPoint: (at: { x: number; v: number } | null) => {
           const land = worldRef.current?.land;
@@ -676,6 +688,10 @@ export const WorldMap = ({ ref, t, locale, items, paused, link, onFile, onClose,
             </div>
           </div>
         </aside>
+      )}
+      {menu && (
+        <MapMenu key={`${menu.left} ${menu.top}`} at={menu} marked={isMarked(waypoint, menu)} t={t} onWaypoint={() => markSpot({ x: menu.x, v: menu.v })}
+          onClose={(done) => { setMenu(null); if (done) front.current?.focus({ preventScroll: true }); }} />
       )}
       <div className="legend">
         {waypoint ? (

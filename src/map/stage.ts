@@ -39,6 +39,8 @@ export type MapEvents = {
   onHover: (spot: Spot | null, at: { x: number; y: number } | null) => void;
   onPick: (spot: Spot | null) => void;
   onWaypoint: (at: { x: number; v: number }) => void;
+  /** A right-click on the flat map, and where in the window it was. */
+  onMenu: (at: { x: number; v: number }, client: { left: number; top: number }) => void;
   onPoint: (at: { x: number; v: number } | null) => void;
   onMove: () => void;
   onZoom: (direction: 1 | -1) => void;
@@ -266,8 +268,11 @@ export class MapStage {
     });
     on("contextmenu", (e) => {
       e.preventDefault();
+      // The land stays under the menu.
+      this.fling = { x: 0, y: 0 };
+      this.goal = null;
       const { x, v } = this.toWorld(spot(e).x, spot(e).y);
-      if (x >= 0 && v >= 0 && x < WORLD && v < WORLD) this.events.onWaypoint({ x: Math.round(x), v: Math.round(v) });
+      if (x >= 0 && v >= 0 && x < WORLD && v < WORLD) this.events.onMenu({ x: Math.round(x), v: Math.round(v) }, { left: e.clientX, top: e.clientY });
     });
     on("keydown", (e) => {
       const step = (e.shiftKey ? 260 : 90) / this.scale;

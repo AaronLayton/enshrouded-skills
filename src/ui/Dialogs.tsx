@@ -7,7 +7,7 @@ import { CardArt } from "./CardArt";
 import type { T } from "./Hud";
 import { Modal } from "./Modal";
 
-const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
+export const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="card card-open panel">
     <CardArt cls="Neutral" unlocked outlined />
     <header data-card-header><div><h2>{title}</h2></div></header>

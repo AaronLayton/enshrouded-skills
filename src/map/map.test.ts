@@ -2,9 +2,10 @@ import { axes, heightsOf, squares } from "./relief";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readMapLink } from "../ui/WorldMap";
 import { Details, GRID, ICON_ROWS, Land, Sources, WORLD, World, YIELD_GRID, blend, closeBy, readCrates, readYield, type Detail, type Spot } from "./data";
+import { viewerRuns, viewerUrl } from "./viewer";
 import { explored, inOrder, isLeft, judge, readKnowledge, readProgress, tally } from "./progress";
 
 const folder = join(__dirname, "../../public/map");
@@ -158,6 +159,27 @@ describe("links to a spot", () => {
   });
   it("ignores what is not a place", () => {
     for (const query of ["", "map=", "map=5", "map=a,b", "b=abc"]) expect(read(query), query).toBeNull();
+  });
+});
+
+describe("the local voxel viewer", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  it("opens at the place in the game's metres", () => {
+    expect(viewerUrl(3782, WORLD - 1335)).toBe("http://127.0.0.1:8765/world.html?x=3782&z=1335");
+    expect(viewerUrl(99.6, 0.2)).toBe(`http://127.0.0.1:8765/world.html?x=100&z=${WORLD}`);
+  });
+  it("is asked again only after a few seconds", async () => {
+    vi.useFakeTimers();
+    const ask = vi.fn().mockRejectedValueOnce(new TypeError("refused")).mockResolvedValue({});
+    vi.stubGlobal("fetch", ask);
+    expect([await viewerRuns(), await viewerRuns()]).toEqual([false, false]);
+    expect(ask).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(6000);
+    expect(await viewerRuns()).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 });
 

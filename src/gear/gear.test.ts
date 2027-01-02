@@ -174,7 +174,7 @@ describe("item data", () => {
   });
   it("has the same texts in every language", () => {
     const english = json("en.json");
-    for (const file of readdirSync(folder).filter((f) => f.endsWith(".json") && f !== "data.json")) {
+    for (const file of readdirSync(folder).filter((f) => f.endsWith(".json") && !["data.json", "storage.json"].includes(f))) {
       const other = json(file);
       expect(other.text.length, file).toBe(english.text.length);
       expect(Object.keys(other.ui), file).toEqual(Object.keys(english.ui));

@@ -12,11 +12,13 @@ const TABS = [
   ["journal", "J", 1000],
   ["crafting", "V", 1235],
   ["backpack", "B", 1484],
+  // Not one of the game's own.
+  ["chests", "K", 1620],
   ["character", "N", 1749],
   ["skills", "H", 1983],
 ] as const;
-export type Page = "skills" | "character" | "backpack" | "world";
-const PAGES = new Set<string>(["skills", "character", "backpack", "world"] satisfies Page[]);
+export type Page = "skills" | "character" | "backpack" | "chests" | "world";
+const PAGES = new Set<string>(["skills", "character", "backpack", "chests", "world"] satisfies Page[]);
 export const PAGE_KEYS = new Map<string, Page>(TABS.filter(([name]) => PAGES.has(name)).map(([name, key]) => [key, name as Page]));
 export const OTHER_TAB_KEYS = new Set<string>(TABS.filter(([name]) => !PAGES.has(name)).map(([, key]) => key));
 

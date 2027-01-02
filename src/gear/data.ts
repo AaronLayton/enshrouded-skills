@@ -118,6 +118,7 @@ export class Items {
   }
 
   has = (id: number) => id in this.data.items;
+  all = (): number[] => Object.keys(this.data.items).map(Number);
   kind = (id: number): ItemKind | undefined => this.data.items[id]?.s;
   name = (id: number): string => this.texts.text[this.data.items[id]?.n] ?? `#${id}`;
   say = (key: GearText): string => this.texts.ui[key];
@@ -275,6 +276,10 @@ export const loadItems = async (locale: string): Promise<Items> => {
   const [data, texts] = await Promise.all([load<Data>("data"), load<Texts>(locale)]);
   return new Items(data, texts, locale);
 };
+
+/** How high each item stacks, and which of `groups` it belongs to. */
+export type StackFacts = { groups: string[]; items: Record<string, [stack: number, group: number]> };
+export const loadStackFacts = () => load<StackFacts>("storage");
 
 export const useItems = (locale: string, wanted: boolean, onError: () => void): Items | null => {
   const [items, setItems] = useState<Items | null>(null);

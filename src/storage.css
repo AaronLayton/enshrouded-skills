@@ -1,0 +1,79 @@
+/* The Chests page is laid out like the Character page: chests where the gear is, the plan where the figure stands. */
+.gear[data-page="chests"] { --slot: calc(100 * var(--px)); grid-template-columns: calc(8 * var(--slot) + 46 * var(--px)) minmax(0, 1fr) calc(640 * var(--px)); grid-template-rows: minmax(0, 1fr); }
+.gear[data-page="chests"][data-empty] { grid-template-columns: auto; }
+.gear[data-page="chests"] .bag-scroll { display: grid; align-content: start; gap: calc(26 * var(--px)); overscroll-behavior: contain; }
+.gear[data-page="chests"] .panel-head h3 { margin-inline: 0 auto; text-align: left; }
+.open-chest { display: grid; gap: calc(10 * var(--px)); }
+.open-chest + .open-chest { padding-top: calc(20 * var(--px)); background: url("/items/ui-line.webp") top / 100% calc(6 * var(--px)) no-repeat; }
+.open-chest[data-over] .bag { outline: calc(3 * var(--px)) solid var(--gold); outline-offset: calc(4 * var(--px)); }
+.open-chest .panel-head { align-items: center; }
+.open-chest .layer-tools { align-items: center; }
+.open-chest abbr { color: #9fb4ff; text-decoration: none; }
+.slot.is-gap[data-drop-slot] { pointer-events: auto; }
+.slot.is-gap[data-active]::after { display: block; }
+.slot[data-dim] { opacity: 0.25; }
+.slot[data-held] img { opacity: 0.3; }
+.legend button:disabled { opacity: 0.4; }
+.found { background: rgb(14 12 26 / 0.35); }
+.found > button { background: none !important; }
+.found .chips { padding: 0 calc(10 * var(--px)) calc(10 * var(--px)) calc(102 * var(--px)); gap: calc(6 * var(--px)); }
+.choices .found .chips button { display: inline-block; width: auto; padding: 0 calc(12 * var(--px)); background: rgb(16 14 30 / 0.45); font-size: calc(25 * var(--px)); line-height: 1.5; }
+.choices .found .chips button[aria-pressed="true"] { background: var(--gold); box-shadow: none; }
+
+.gear[data-page="chests"] .figure-space { display: flex; flex-direction: column; align-items: center; margin-inline: calc(-16 * var(--px)); }
+.item-tip.is-small { width: calc(560 * var(--px)); padding: calc(28 * var(--px)) calc(34 * var(--px)) calc(34 * var(--px)); }
+.item-tip.is-small header img { width: calc(130 * var(--px)); height: calc(130 * var(--px)); }
+.item-tip.is-small .item-values { grid-template-columns: minmax(calc(50 * var(--px)), max-content) minmax(0, 1fr); font-size: calc(27 * var(--px)); }
+.room { position: relative; flex: 1; width: 100%; min-height: 0; }
+.room > svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; mask: linear-gradient(90deg, transparent, #000 5% 95%, transparent), linear-gradient(transparent, #000 5% 90%, transparent); mask-composite: intersect; }
+.room > svg:active { cursor: grabbing; }
+.room-floor { fill: rgb(104 88 70 / 0.5); }
+.room-line { stroke: rgb(255 236 200 / 0.09); stroke-width: 1.5; }
+.room-fire ellipse { fill: rgb(40 34 40 / 0.9); stroke: #c9a24e; stroke-width: 4; }
+.room-fire path { fill: #ffb33f; filter: drop-shadow(0 0 18px #ff9a2e); }
+.box { --wood: 139 98 62; cursor: inherit; outline: none; }
+.box[data-magic] { --wood: 78 92 140; }
+.box polygon { stroke: rgb(18 12 14 / 0.8); stroke-width: 2.5; stroke-linejoin: round; }
+.box-top { fill: color-mix(in srgb, rgb(var(--wood)), white 22%); }
+.box-right { fill: color-mix(in srgb, rgb(var(--wood)), black 8%); }
+.box-left { fill: color-mix(in srgb, rgb(var(--wood)), black 30%); }
+.box text { fill: #fff3d6; font: 700 25px var(--font); font-variant-numeric: lining-nums; paint-order: stroke; stroke: rgb(10 8 12 / 0.85); stroke-width: 6px; pointer-events: none; }
+.box .box-count { fill: #ffd257; font-size: 21px; }
+.box image { pointer-events: none; }
+.box-gauge { fill: rgb(10 8 12 / 0.6); }
+.box-gauge.is-used { fill: #e8c46c; }
+.box[data-dim] { opacity: 0.3; }
+.box[data-hit] .box-top { fill: #e8c46c; }
+.box[aria-pressed="true"] polygon { stroke: #ffe2a6; stroke-width: 5; }
+.box:is(:hover, :focus-visible, [data-over]) polygon { stroke: #fff; stroke-width: 5; }
+.box[data-over] .box-top { fill: #fff0c4; }
+.room-tools { position: absolute; bottom: 0; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: calc(16 * var(--px)); text-shadow: 0 0 calc(7 * var(--px)) #000, 0 0 calc(3 * var(--px)) #000; white-space: nowrap; }
+.room-tools .hint:hover { color: #fff; }
+.room-tools .hint:last-child { margin-left: calc(28 * var(--px)); }
+.room-north { display: grid; justify-items: center; min-width: calc(44 * var(--px)); font-size: calc(22 * var(--px)); line-height: 1; color: var(--gold); }
+.room-north i { font-style: normal; font-size: calc(32 * var(--px)); rotate: var(--n); }
+
+.drag-ghost { position: fixed; z-index: 9; width: calc(100 * var(--px)); height: calc(100 * var(--px)); translate: -50% -50%; pointer-events: none; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.7)); }
+.drag-ghost img { width: 100%; height: 100%; object-fit: contain; }
+.drag-ghost b { position: absolute; right: 4%; bottom: 4%; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+
+.save-steps { margin: 0; padding-left: 1.3em; display: grid; gap: calc(6 * var(--px)); }
+.save-changes { columns: 2; max-height: calc(260 * var(--px)); overflow: auto; }
+.save-changes b { color: #7fdb88; font-variant-numeric: lining-nums; }
+.save-changes [data-less] b { color: #ff9a86; }
+
+@media (max-aspect-ratio: 13/10) {
+  .gear[data-page="chests"] { --slot: min(11.4vw, calc(130 * var(--px))); grid-template-columns: minmax(0, 1fr); grid-template-rows: none; justify-items: center; }
+  .gear[data-page="chests"] .figure-space { order: -1; width: 100%; height: 46vh; margin: 0 0 calc(30 * var(--px)); }
+}
+@media (max-width: 760px), (max-height: 480px) {
+  .gear[data-page="chests"] { --slot: min(11.4vw, 60px); padding-inline: 8px; }
+  .open-chest .layer-tools, .room-tools { font-size: 16px; }
+  .room-tools .hint .key { display: inline-grid; place-items: center; min-width: 40px; min-height: 40px; font-size: 20px; }
+  .room-tools .hint:last-child .key { display: none; }
+  .found .chips { padding-left: 64px; }
+  .choices .found .chips button { min-height: 42px; font-size: 15px; }
+  .gear[data-page="chests"] > .legend { font-size: 15px; }
+  .gear[data-page="chests"] > .legend button { padding: 0 8px; }
+  .gear[data-page="chests"] > .legend .key { display: none; }
+}

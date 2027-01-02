@@ -1,7 +1,7 @@
 // The Character and Backpack pages, laid out like the game's. The gold-framed
 // panel on the right is the planner: totals, the list to choose from, and the
 // piece being changed.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { getNodeName, getTotalStats } from "../core";
 import { bonusLevels, skillBoosts, type ItemClass, type Items, type SkillBoost } from "../gear/data";
 import { SPELL_SLOTS, WEAPON_SLOTS, WORN, kindsFor, place, put, sameItem, type Gear, type GearItem } from "../gear/gear";
@@ -21,7 +21,7 @@ export type GearPageName = "character" | "backpack";
 type View = { kind: "home" } | { kind: "item" | "list"; slot: number };
 const HOME: View = { kind: "home" };
 /** The hover card: an item, and the box it belongs to. */
-type Tip = { item: GearItem; worn: boolean; box: DOMRect } | null;
+export type Tip = { item: GearItem; worn: boolean; box: DOMRect } | null;
 
 const LEFT: readonly (readonly number[])[] = [[16], [12], [15], [13, 14], [10, 11]];
 const RIGHT = [5, 6, 7, 8, 9];
@@ -34,18 +34,20 @@ const BARE_BAG = 24;
 const CLASSES = ["Warrior", "Ranger", "Mage"] as const;
 const classText = (cls: ItemClass) => cls.toLowerCase() as "warrior" | "ranger" | "mage";
 
-const Slot = ({ items, item, glyph, label, count, number, mark, active, onTip, onClick, onRemove }: {
+export const Slot = ({ items, item, glyph, label, count, number, mark, active, onTip, onClick, onRemove, more }: {
   items: Items;
   item?: GearItem | null;
   glyph?: string;
   label: string;
   count?: number;
-  number?: number;
+  number?: number | string;
   mark?: boolean;
   active?: boolean;
   onTip: (box: DOMRect | null) => void;
-  onClick: () => void;
+  onClick: (event: ReactMouseEvent) => void;
   onRemove?: () => void;
+  /** Anything else the button should carry. */
+  more?: ButtonHTMLAttributes<HTMLButtonElement> & Partial<Record<`data-${string}`, string | number | boolean | undefined>>;
 }) => (
   <button
     type="button"
@@ -67,6 +69,7 @@ const Slot = ({ items, item, glyph, label, count, number, mark, active, onTip, o
       e.preventDefault();
       onRemove?.();
     }}
+    {...more}
   >
     {item ? <Picture items={items} id={item.id} /> : glyph && <img src={`/items/glyph-${glyph}.webp`} alt="" data-glyph data-empty />}
     {number !== undefined && <kbd>{number}</kbd>}
@@ -76,7 +79,7 @@ const Slot = ({ items, item, glyph, label, count, number, mark, active, onTip, o
 );
 
 /** Beside its slot, on whichever side has room, and never off the screen. */
-const TipCard = ({ tip, children }: { tip: NonNullable<Tip>; children: ReactNode }) => {
+export const TipCard = ({ tip, small, children }: { tip: { box: DOMRect }; small?: boolean; children: ReactNode }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<CSSProperties>({ visibility: "hidden" });
   useLayoutEffect(() => {
@@ -86,7 +89,7 @@ const TipCard = ({ tip, children }: { tip: NonNullable<Tip>; children: ReactNode
     const top = Math.max(gap, Math.min(box.top, innerHeight - height - gap));
     setAt({ left: right ? box.right + gap : Math.max(gap, box.left - gap - width), top });
   }, [tip]);
-  return <div ref={ref} className="item-tip" role="tooltip" style={at}>{children}</div>;
+  return <div ref={ref} className={small ? "item-tip is-small" : "item-tip"} role="tooltip" style={at}>{children}</div>;
 };
 
 const Boosts = ({ boosts, items, levels, locale, t, onShow }: { boosts: SkillBoost[]; items: Items; levels: Readonly<Record<string, number>>; locale: string; t: T; onShow: (slot: number) => void }) => {

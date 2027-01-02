@@ -15,6 +15,7 @@ import { Legend, OTHER_TAB_KEYS, PAGE_KEYS, Points, Stats, Tools, TopBar, type P
 import { Modal } from "./ui/Modal";
 import { Search } from "./ui/Search";
 import { SkillCard } from "./ui/SkillCard";
+import { StoragePage } from "./ui/Storage";
 import { TreeStage, type StageHandle } from "./ui/TreeStage";
 import { Key } from "./ui/bits";
 import { WorldMap, readMapLink, type MapHandle } from "./ui/WorldMap";
@@ -116,6 +117,20 @@ export const App = () => {
         const [{ readCharacter }, { addSave }, buffer, known] = await Promise.all([import("./gear/save"), import("./map/progress"), file.arrayBuffer(), loadItems(getState().locale)]);
         const bytes = new Uint8Array(buffer);
         const { kind, flame } = addSave(bytes);
+        // The same file tells the map what was done and the Chests page what is in store.
+        if (kind === "world") {
+          try {
+            const count = (await import("./storage/store")).openWorld(bytes, file.name, file.lastModified);
+            if (page === "chests") {
+              say(t("chestsLoaded", { count }));
+              void play("select");
+              return;
+            }
+          } catch (error) {
+            // The map can do without the chests.
+            if (page === "chests") throw error;
+          }
+        }
         if (flame) updateSettings({ flameLevel: flame });
         const { levels, gear } = getState();
         // On the map a save is there for its progress, so a build being planned stays as it is.
@@ -132,7 +147,7 @@ export const App = () => {
         void play("select");
       } catch (error) {
         const reason = error instanceof Error && error.name === "SaveError" ? (error as Error & { reason: string }).reason : "";
-        say(t(reason === "unreadable" ? "saveUnreadable" : reason ? "saveWrong" : "itemsError"));
+        say(t(reason === "old-world" ? "chestsOld" : reason === "unreadable" ? "saveUnreadable" : reason ? "saveWrong" : "itemsError"));
         void play("failed");
       }
     },
@@ -358,7 +373,8 @@ export const App = () => {
         <div className="veil" />
       </div>
       {page === "world" && !closed && <WorldMap ref={map} t={t} locale={locale} items={items} paused={!!open} link={mapLink} onFile={(file) => void openSave(file)} onClose={() => goTo("skills")} toast={say} />}
-      {page !== "skills" && page !== "world" && !closed && (
+      {page === "chests" && !closed && <StoragePage items={items} t={t} locale={locale} onFile={(file) => void openSave(file)} onClose={() => goTo("skills")} toast={say} />}
+      {(page === "character" || page === "backpack") && !closed && (
         <GearPage page={page} items={items} t={t} locale={locale} onFile={(file) => void openSave(file)} onClose={() => goTo("skills")} onShare={() => setOpen({ kind: "share" })} onSource={(source) => void openSource(source)} toast={say} />
       )}
       <TopBar t={t} page={page} onPage={goTo} keysHidden={!!open} onOtherTab={() => say(t("notHere"))} />

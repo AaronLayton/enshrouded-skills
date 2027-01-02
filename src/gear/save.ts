@@ -32,7 +32,7 @@ export type Character = {
 };
 
 export class SaveError extends Error {
-  constructor(readonly reason: "not-a-save" | "no-character" | "unreadable") {
+  constructor(readonly reason: "not-a-save" | "no-character" | "no-world" | "old-world" | "unreadable") {
     super(reason);
     this.name = "SaveError";
   }
